@@ -136,6 +136,7 @@
   const callAgentOrderStats = httpsCallable(fbFns, 'agentOrderStats');
   const callAgentSavePayout = httpsCallable(fbFns, 'agentSavePayout');
   const callAgentChangePassword = httpsCallable(fbFns, 'agentChangePassword');
+  const callAgentChangeCode = httpsCallable(fbFns, 'agentChangeCode');
   const callKawasanChangePassword = httpsCallable(fbFns, 'kawasanChangePassword');
   const callKawasanOrderStats = httpsCallable(fbFns, 'kawasanOrderStats');
   const callAdminListKawasanProducts = httpsCallable(fbFns, 'adminListKawasanProducts');
@@ -475,6 +476,11 @@
 
   window.fbAgentChangePassword = async function(code, password, newPassword) {
     const res = await callAgentChangePassword({ code, password, newPassword });
+    return res.data;
+  };
+
+  window.fbAgentChangeCode = async function(code, password, newCode) {
+    const res = await callAgentChangeCode({ code, password, newCode });
     return res.data;
   };
 
@@ -1259,6 +1265,15 @@
             <p class="text-inksoft text-xs leading-relaxed mb-3">Kaitkan Telegram untuk terima notifikasi bayaran &amp; jana link kongsi produk terus dari bot.</p>
             <a id="agent-tg-bot-link" href="https://t.me/PASTISarawakBot" target="_blank" class="flex items-center justify-center gap-2 bg-forest hover:bg-forestdark text-white text-xs font-bold px-5 py-2.5 rounded-xl w-full sm:w-auto"><i data-lucide="send" class="w-3.5 h-3.5"></i> Buka Bot &amp; Mula</a>
             <p class="text-inksoft text-xs mt-2">Selepas tekan <b>Start</b>, bot akan bagi arahan tepat untuk kaitkan akaun anda (kod ejen sudah diisi, tinggal masukkan kata laluan).</p>
+          </div>
+
+          <div class="bg-white border border-sand rounded-2xl p-4 mb-6">
+            <p class="font-display font-bold text-ink text-sm mb-1">Tukar Kod Ejen</p>
+            <p class="text-[10px] text-inksoft mb-3">Kod dijana automatik, tetapi anda boleh tukar kepada kod pilihan sendiri. 3-20 aksara (huruf, nombor, - atau _), <b>tanpa ruang kosong</b>. Link rujukan lama tidak lagi berfungsi selepas kod ditukar.</p>
+            <div class="flex gap-2">
+              <input id="agent-code-new" type="text" maxlength="20" autocapitalize="characters" placeholder="Kod baharu, cth: ALI-SIBU" class="flex-1 min-w-0 bg-cream border border-sand rounded-xl px-3 py-2.5 text-sm uppercase">
+              <button onclick="window.changeAgentCode()" class="shrink-0 bg-forest hover:bg-forestdark text-white text-xs font-bold px-5 rounded-xl">Tukar Kod</button>
+            </div>
           </div>
 
           <div class="bg-white border border-sand rounded-2xl p-4 mb-6">
@@ -4382,6 +4397,27 @@ window.saveAgentPayout = async function(){
     showToast('Gagal simpan, cuba lagi','alert-circle');
   }
 }
+window.changeAgentCode = async function(){
+  if(!currentAgent || !agentSessionPass){ showToast('Sila log masuk semula','alert-circle'); return; }
+  const raw = document.getElementById('agent-code-new').value;
+  if(!raw){ showToast('Sila masukkan kod baharu','alert-circle'); return; }
+  if(/\s/.test(raw)){ showToast('Kod tidak boleh mengandungi ruang kosong (space)','alert-circle'); return; }
+  const newCode = raw.toUpperCase();
+  if(!/^[A-Z0-9_-]{3,20}$/.test(newCode)){ showToast('Kod mesti 3-20 aksara: huruf, nombor, - atau _ sahaja','alert-circle'); return; }
+  if(newCode === currentAgent.code){ showToast('Kod baharu sama dengan kod semasa','alert-circle'); return; }
+  if(!confirm('Tukar kod ejen kepada '+newCode+'?\nLink rujukan lama tidak lagi berfungsi.')) return;
+  try{
+    const res = await window.fbAgentChangeCode(currentAgent.code, agentSessionPass, newCode);
+    currentAgent.code = res.code;
+    persistSession({type:'agent', profile:currentAgent});
+    document.getElementById('agent-code-new').value = '';
+    renderAgentView();
+    showToast('Kod ejen berjaya ditukar kepada '+res.code,'check-circle-2');
+  }catch(e){
+    showToast((e && e.message) ? e.message.replace(/^.*?:\s*/,'') : 'Gagal tukar kod','alert-circle');
+  }
+}
+
 window.changeAgentPassword = async function(){
   if(!currentAgent || !agentSessionPass){ showToast('Sila log masuk semula','alert-circle'); return; }
   const newPass = document.getElementById('agent-pass-new').value;
