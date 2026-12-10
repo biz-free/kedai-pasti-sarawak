@@ -94,14 +94,16 @@
   };
 
   window.fbUploadImage = async function(file, folder) {
+    // Make sure a (anonymous) session exists before uploading — otherwise
+    // Storage rules reject the request with 403.
+    try { await Promise.race([window.fbAuthReady, new Promise(r=>setTimeout(r,8000))]); } catch(e){}
+    if (!fbAuth.currentUser) { await signInAnonymously(fbAuth); }
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2,8)}-${safeName}`;
     const r = storageRef(fbStorage, path);
     // cacheControl: public so link-preview crawlers (WhatsApp, Facebook,
-    // etc.) are allowed to cache and re-serve the image — Firebase Storage
-    // defaults new uploads to "private, max-age=0", which blocks exactly
-    // that kind of third-party caching and silently kills og:image previews.
-    await uploadBytes(r, file, { contentType: file.type, cacheControl: 'public, max-age=31536000' });
+    // etc.) are allowed to cache and re-serve the image.
+    await uploadBytes(r, file, { contentType: file.type || 'image/jpeg', cacheControl: 'public, max-age=31536000' });
     return await getDownloadURL(r);
   };
 
@@ -2999,25 +3001,47 @@ function setUploadStatusDisplay(targetInputId, url, defaultText){
   if(!statusEl) return;
   statusEl.innerText = url ? ('📎 ' + extractFileName(url)) : (defaultText || 'Upload dari peranti');
 }
+// Shrink big phone photos/screenshots (max 1600px, JPEG) so uploads succeed on slow mobile data.
+async function compressImage(file){
+  try{
+    if(file.size < 400*1024 || /gif|svg/.test(file.type)) return file;
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600/Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width*scale); c.height = Math.round(bmp.height*scale);
+    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    const blob = await new Promise(res=>c.toBlob(res,'image/jpeg',0.82));
+    if(!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/,'')+'.jpg', {type:'image/jpeg'});
+  }catch(e){ return file; }
+}
 window.uploadImageToField = async function(fileInputEl, targetInputId, folder){
-  const file = fileInputEl.files && fileInputEl.files[0];
-  if(!file) return;
-  if(!file.type.startsWith('image/')){ showToast('Sila pilih fail imej sahaja','alert-circle'); fileInputEl.value=''; return; }
-  if(file.size > 8*1024*1024){ showToast('Saiz gambar mesti bawah 8MB','alert-circle'); fileInputEl.value=''; return; }
+  const orig = fileInputEl.files && fileInputEl.files[0];
+  if(!orig) return;
+  if(orig.type && !orig.type.startsWith('image/')){ showToast('Sila pilih fail imej sahaja','alert-circle'); fileInputEl.value=''; return; }
+  if(orig.size > 25*1024*1024){ showToast('Saiz gambar terlalu besar (maks 25MB)','alert-circle'); fileInputEl.value=''; return; }
   const statusEl = document.getElementById(targetInputId+'-upload-status');
   const targetInput = document.getElementById(targetInputId);
-  const fileName = file.name;
+  const fileName = orig.name;
   if(statusEl) statusEl.innerText = 'Memuat naik...';
+  let lastErr = null;
   try{
-    const timeout = new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), 25000));
-    const url = await Promise.race([window.fbUploadImage(file, folder), timeout]);
-    if(targetInput) targetInput.value = url;
-    if(statusEl) statusEl.innerText = '📎 ' + fileName + ' ✓';
-    showToast('Gambar berjaya dimuat naik','check-circle-2');
-  }catch(e){
-    if(statusEl) statusEl.innerText = 'Gagal muat naik, cuba lagi';
-    showToast('Gagal muat naik gambar','alert-circle');
-  }
+    const file = await compressImage(orig);
+    for(let attempt=0; attempt<2; attempt++){
+      try{
+        const timeout = new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')), 60000));
+        const url = await Promise.race([window.fbUploadImage(file, folder), timeout]);
+        if(targetInput) targetInput.value = url;
+        if(statusEl) statusEl.innerText = '📎 ' + fileName + ' ✓';
+        showToast('Gambar berjaya dimuat naik','check-circle-2');
+        fileInputEl.value = '';
+        return;
+      }catch(e){ lastErr = e; console.error('upload attempt', attempt, e); }
+    }
+  }catch(e){ lastErr = e; }
+  const code = (lastErr && (lastErr.code || lastErr.message)) || '';
+  if(statusEl) statusEl.innerText = 'Gagal muat naik, cuba lagi' + (code ? ' ('+String(code).slice(0,40)+')' : '');
+  showToast('Gagal muat naik gambar','alert-circle');
   fileInputEl.value = '';
 }
 
