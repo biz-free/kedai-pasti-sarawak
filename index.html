@@ -2979,6 +2979,19 @@ let currentCustomer = null;
 let isAdminIn = false;
 let siteContent = {};
 let catalogState = { search:'', cat:'all', sort:'default', kawasan:'all' };
+const CATALOG_PAGE = 24;
+let catalogLimit = CATALOG_PAGE;
+let _searchTimer = null;
+// Indeks carian: teks ternormal (nama+kategori+kawasan) dibina sekali bagi setiap produk, dibina semula hanya jika medan berubah
+function searchKey(p){
+  const src = (p.name||'')+'|'+(p.category||'')+'|'+(p.pickupKawasan||'');
+  if(p._sxSrc !== src){
+    const cat = CATEGORIES[p.category];
+    p._sx = ((p.name||'')+' '+(cat?cat.name:'')+' '+(p.pickupKawasan||'')).toLowerCase();
+    p._sxSrc = src;
+  }
+  return p._sx;
+}
 let qvProduct = null, qvQty = 1;
 
 /* ================= UTIL ================= */
@@ -3350,7 +3363,7 @@ function productMediaHTML(p, heightClass){
   const img = Array.isArray(p.images) && p.images[0];
   if(img){
     return `<div class="relative ${heightClass} w-full bg-white overflow-hidden">
-      <img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-contain p-2" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+      <img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" class="w-full h-full object-contain p-2 bg-sand/40" width="240" height="240" loading="lazy" decoding="async" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
       <div class="absolute inset-0 hidden items-center justify-center" style="background:linear-gradient(135deg, ${cat.grad[0]}, ${cat.grad[1]})"><i data-lucide="${cat.icon}" class="w-11 h-11 sm:w-12 sm:h-12 text-white/90"></i></div>
       <span class="absolute bottom-1.5 right-2 text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider text-ink/20 select-none pointer-events-none">PASTI Sarawak Mart</span>
       ${p.popular ? `<span class="absolute top-2 left-2 bg-honey text-ink text-[9px] font-black px-2 py-1 rounded-full">POPULAR</span>` : ''}
@@ -3366,7 +3379,7 @@ function productMediaHTML(p, heightClass){
 function productGalleryHTML(p, heightClass){
   const imgs = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
   if(imgs.length <= 1) return productMediaHTML(p, heightClass);
-  const slides = imgs.map((img,i)=>`<div class="snap-center shrink-0 w-full ${heightClass} bg-white flex items-center justify-center"><img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)} ${i+1}" class="w-full h-full object-contain p-2" loading="lazy"></div>`).join('');
+  const slides = imgs.map((img,i)=>`<div class="snap-center shrink-0 w-full ${heightClass} bg-white flex items-center justify-center"><img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)} ${i+1}" class="w-full h-full object-contain p-2" loading="lazy" decoding="async"></div>`).join('');
   return `<div class="relative ${heightClass} w-full bg-white overflow-hidden">
     <div id="qv-gallery-track" class="flex overflow-x-auto snap-x snap-mandatory h-full no-scrollbar" onscroll="window.onGalleryScroll(this)" style="scroll-behavior:smooth;">
       ${slides}
@@ -3463,10 +3476,14 @@ function renderHome(){
 }
 
 /* ================= RENDER: CATALOG ================= */
-window.setCategory = function(key){ catalogState.cat = key; renderCatalog(); };
-window.setSort = function(val){ catalogState.sort = val; renderCatalog(); };
-window.setSearch = function(val){ catalogState.search = val.toLowerCase(); renderCatalog(); };
-window.setKawasanFilter = function(val){ catalogState.kawasan = val; renderCatalog(); };
+window.setCategory = function(key){ catalogState.cat = key; catalogLimit = CATALOG_PAGE; renderCatalog(); };
+window.setSort = function(val){ catalogState.sort = val; catalogLimit = CATALOG_PAGE; renderCatalog(); };
+window.setSearch = function(val){
+  catalogState.search = val.trim().toLowerCase(); catalogLimit = CATALOG_PAGE;
+  clearTimeout(_searchTimer); _searchTimer = setTimeout(renderCatalog, 150);
+};
+window.catalogMore = function(){ catalogLimit += CATALOG_PAGE; renderCatalog(); };
+window.setKawasanFilter = function(val){ catalogState.kawasan = val; catalogLimit = CATALOG_PAGE; renderCatalog(); };
 function renderKawasanChips(){
   const el = document.getElementById('catalog-kawasan-chips');
   if(!el) return;
@@ -3487,7 +3504,7 @@ function renderCatalog(){
   let list = customerVisibleProducts();
   if(catalogState.cat !== 'all') list = list.filter(p=>p.category===catalogState.cat);
   if(catalogState.kawasan !== 'all') list = list.filter(p=>p.pickupKawasan===catalogState.kawasan);
-  if(catalogState.search) list = list.filter(p=>p.name.toLowerCase().includes(catalogState.search));
+  if(catalogState.search){ const q = catalogState.search.split(/\s+/).filter(Boolean); list = list.filter(p=>{ const k = searchKey(p); return q.every(t=>k.includes(t)); }); }
   if(catalogState.sort==='price-asc') list.sort((a,b)=>a.price-b.price);
   else if(catalogState.sort==='price-desc') list.sort((a,b)=>b.price-a.price);
   else if(catalogState.sort==='newest') list.sort((a,b)=> new Date(b.createdAt)-new Date(a.createdAt));
@@ -3496,7 +3513,13 @@ function renderCatalog(){
   const grid = document.getElementById('catalog-grid');
   const empty = document.getElementById('catalog-empty');
   if(list.length===0){ grid.innerHTML=''; empty.classList.remove('hidden'); }
-  else { empty.classList.add('hidden'); grid.innerHTML = list.map(productTileHTML).join(''); }
+  else {
+    empty.classList.add('hidden');
+    const shown = list.slice(0, catalogLimit);
+    grid.innerHTML = shown.map(productTileHTML).join('');
+    const rest = list.length - shown.length;
+    if(rest > 0) grid.insertAdjacentHTML('beforeend', `<div class="col-span-full text-center pt-2"><button onclick="window.catalogMore()" class="px-6 py-3 rounded-full bg-forest hover:bg-forestdark text-white text-sm font-bold shadow-sm">Lihat lagi (${rest} lagi)</button></div>`);
+  }
   icons();
 }
 
