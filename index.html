@@ -4045,6 +4045,42 @@ function getCartAllowedShipModes(){
   }
   return { pickup, kurier };
 }
+// ---- Draf checkout (auto-simpan borang supaya tidak hilang bila app ditutup/dimuat semula) ----
+const CO_DRAFT_KEY = 'alhaddad:coDraft:v1';
+const CO_DRAFT_FIELDS = ['co-nama','co-phone','co-email','co-alamat','co-poskod','co-bandar','co-negeri','co-pay-amount','co-pay-date','co-pay-time'];
+window.saveCheckoutDraft = function(){
+  try{
+    if(window._restoringDraft) return;
+    const d = { v:1, t:Date.now(), f:{}, mode: window.shipMode||'', kawasan: window.pickupKawasanCode||'', agent:(document.getElementById('co-agentcode')||{}).value||'' };
+    CO_DRAFT_FIELDS.forEach(id=>{ const el=document.getElementById(id); if(el) d.f[id]=el.value; });
+    localStorage.setItem(CO_DRAFT_KEY, JSON.stringify(d));
+  }catch(e){}
+};
+window.clearCheckoutDraft = function(){ try{ localStorage.removeItem(CO_DRAFT_KEY); }catch(e){} };
+window.restoreCheckoutDraft = function(){
+  try{
+    const raw = localStorage.getItem(CO_DRAFT_KEY); if(!raw) return;
+    const d = JSON.parse(raw);
+    if(!d || d.v!==1 || !d.f || Date.now()-d.t > 7*86400000){ window.clearCheckoutDraft(); return; }
+    window._restoringDraft = true;
+    let n = 0;
+    CO_DRAFT_FIELDS.forEach(id=>{
+      const el=document.getElementById(id); const v=d.f[id];
+      if(el && v && id!=='co-pay-date' && id!=='co-pay-time'){ el.value=v; n++; }
+    });
+    if(d.agent && !document.getElementById('co-agentcode').value && typeof window.selectAgentForOrder==='function' && appAgents.find(a=>a.code===d.agent)) window.selectAgentForOrder(d.agent);
+    if(d.mode==='kurier' && !document.querySelector('.co-shipmode-btn[data-shipmode="kurier"]').classList.contains('hidden')) window.setShipMode('kurier');
+    if(d.mode==='pickup' && d.kawasan){
+      const tryPick = ()=>{ const sel=document.getElementById('co-pickup-kawasan-select'); if(sel && [...sel.options].some(o=>o.value===d.kawasan)) window.selectPickupKawasan(d.kawasan); };
+      setTimeout(tryPick,1200);
+    }
+    window._restoringDraft = false;
+    if(n>0 && typeof showToast==='function') showToast('Draf dipulihkan','check-circle-2');
+  }catch(e){ window._restoringDraft = false; }
+};
+document.addEventListener('input', e=>{ const t=e.target; if(t && t.id && t.id.indexOf('co-')===0 && CO_DRAFT_FIELDS.indexOf(t.id)>=0) window.saveCheckoutDraft(); });
+document.addEventListener('change', e=>{ const t=e.target; if(t && t.id && t.id.indexOf('co-')===0) window.saveCheckoutDraft(); });
+
 function renderCheckoutEnter(){
   if(cart.length===0){ showToast('Troli anda kosong','alert-circle'); window.showView('catalog'); return; }
   document.getElementById('checkout-form-wrap').classList.remove('hidden');
@@ -4096,6 +4132,7 @@ function renderCheckoutEnter(){
   const today = new Date().toISOString().slice(0,10);
   document.getElementById('co-pay-date').value = today;
 
+  window.restoreCheckoutDraft();
   const uid = typeof window.fbCustomerCurrentUid==='function' ? window.fbCustomerCurrentUid() : null;
   document.getElementById('co-guest-prompt').classList.toggle('hidden', !!uid);
   document.getElementById('co-account-badge').classList.toggle('hidden', !uid);
@@ -4103,13 +4140,9 @@ function renderCheckoutEnter(){
   if(uid && typeof window.fbCustomerGetProfile==='function'){
     window.fbCustomerGetProfile().then(profile=>{
       document.getElementById('co-account-email').innerText = profile.email || '';
-      if(profile.name) document.getElementById('co-nama').value = profile.name;
-      if(profile.email) document.getElementById('co-email').value = profile.email;
-      if(profile.phone) document.getElementById('co-phone').value = profile.phone;
-      if(profile.address) document.getElementById('co-alamat').value = profile.address;
-      if(profile.postcode) document.getElementById('co-poskod').value = profile.postcode;
-      if(profile.city) document.getElementById('co-bandar').value = profile.city;
-      if(profile.state) document.getElementById('co-negeri').value = profile.state;
+      const fillIfEmpty=(id,v)=>{ const el=document.getElementById(id); if(v && el && !el.value) el.value=v; };
+      fillIfEmpty('co-nama',profile.name); fillIfEmpty('co-email',profile.email); fillIfEmpty('co-phone',profile.phone);
+      fillIfEmpty('co-alamat',profile.address); fillIfEmpty('co-poskod',profile.postcode); fillIfEmpty('co-bandar',profile.city); fillIfEmpty('co-negeri',profile.state);
     }).catch(()=>{});
   }
 }
@@ -4348,7 +4381,7 @@ window.submitOrder = async function(){
   const handlingFee = window.pickupKawasanCode ? totalQty * 1 : 0;
   const total = +(cart.reduce((s,c)=>s+c.price*c.qty,0) + selectedShipping.price + handlingFee).toFixed(2);
   const itemsSnapshot = cart.map(c=>({ name:c.name, size:c.size||'', qty:c.qty, price:c.price }));
-  cart = []; persistCart(); updateCartBadge();
+  cart = []; persistCart(); updateCartBadge(); window.clearCheckoutDraft();
 
   document.getElementById('checkout-form-wrap').classList.add('hidden');
   const succ = document.getElementById('checkout-success');
