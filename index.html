@@ -4236,6 +4236,54 @@ window.selectShipping = function(i){
   renderCheckoutSummary();
 }
 
+// Semak troli dengan data terkini Firestore: produk wujud/aktif, stok cukup, harga sama.
+// Jika ada perubahan, troli dikemas kini, pelanggan diberitahu dan tempahan TIDAK dihantar.
+// Jika semakan gagal (rangkaian), tempahan diteruskan (pelayan tetap pengesah akhir).
+window.verifyCartFresh = async function(){
+  let prods = null, kw = null;
+  try{
+    const needKw = cart.some(c=>String(c.id).startsWith('KWP-'));
+    const [a,b] = await Promise.all([
+      window.fbListProductsPublic(),
+      needKw && typeof window.fbListKawasanProductsPublic==='function' ? window.fbListKawasanProductsPublic() : Promise.resolve([])
+    ]);
+    prods = a; kw = b;
+  }catch(e){ console.warn('verifyCartFresh: semakan dilangkau', e); return { ok:true, skipped:true }; }
+  const byId = {}; prods.forEach(p=>{ byId[String(p.id)] = p; });
+  const kwById = {}; (kw||[]).forEach(k=>{ kwById['KWP-'+k.id] = k; });
+  const msgs = []; let changed = false;
+  cart.slice().forEach(c=>{
+    const id = String(c.id), isKw = id.startsWith('KWP-');
+    const p = isKw ? kwById[id] : byId[id];
+    if(!p || p.active===false){ cart = cart.filter(x=>x!==c); msgs.push(c.name+' tidak lagi tersedia'); changed = true; return; }
+    if(isKw){
+      if(!(p.preorder || p.stockStatus==='ready')){ cart = cart.filter(x=>x!==c); msgs.push(c.name+' kehabisan stok'); changed = true; }
+      return;
+    }
+    const stock = typeof p.stock==='number' ? p.stock : Infinity;
+    if(stock<=0){ cart = cart.filter(x=>x!==c); msgs.push(c.name+' kehabisan stok'); changed = true; return; }
+    if(c.qty>stock){ msgs.push(c.name+': kuantiti dilaraskan kepada '+stock); c.qty = stock; changed = true; }
+    let price = p.price;
+    if(Array.isArray(p.sizes) && p.sizes.length){ const so = p.sizes.find(s=>s.label===c.size); price = so ? so.price : null; }
+    if(price==null){ cart = cart.filter(x=>x!==c); msgs.push(c.name+' (saiz '+(c.size||'-')+') tidak lagi ada'); changed = true; return; }
+    if(Number(price)!==Number(c.price)){ msgs.push(c.name+': harga dikemas kini kepada '+formatRM(price)); c.price = Number(price); changed = true; }
+  });
+  if(changed){
+    // segarkan data tempatan supaya paparan sepadan
+    prods.forEach(np=>{ const op = appProducts.find(x=>String(x.id)===String(np.id)); if(op){ op.stock = np.stock; op.price = np.price; if(np.sizes) op.sizes = np.sizes; op.active = np.active; } });
+    persistCart(); updateCartBadge();
+    if(typeof renderCart==='function') renderCart();
+    // kos hantar bergantung berat/qty: minta kira semula, tetapi kekalkan maklumat yang sudah ditaip
+    selectedShipping = null;
+    const so = document.getElementById('shipping-options'); if(so) so.innerHTML = '';
+    if(typeof renderCheckoutSummary==='function') renderCheckoutSummary();
+    if(cart.length===0) window.showView('catalog');
+    if(typeof renderCatalog==='function') renderCatalog();
+    showToast('Troli dikemas kini: '+msgs.join('; ')+'. Sila semak dan hantar semula.','alert-circle');
+    return { ok:false, msgs };
+  }
+  return { ok:true };
+};
 window.submitOrder = async function(){
   if(window._submittingOrder) return;
   const nama = document.getElementById('co-nama').value.trim();
@@ -4280,6 +4328,13 @@ window.submitOrder = async function(){
   if(submitBtn){ submitBtn.disabled = true; submitBtn.querySelector('span').innerText = 'Menghantar...'; }
   let result;
   try{
+    // Semakan segar stok/harga terus dari Firestore sebelum hantar (elak data lapuk di telefon)
+    const fresh = await window.verifyCartFresh();
+    if(!fresh.ok){
+      window._submittingOrder = false;
+      if(submitBtn){ submitBtn.disabled = false; submitBtn.querySelector('span').innerText = 'Hantar Tempahan'; }
+      return;
+    }
     result = await window.fbSubmitOrder(orderPayload);
   }catch(e){
     console.error('submitOrder failed:', e);
