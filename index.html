@@ -1742,6 +1742,14 @@
             </div>
           </div>
 
+          <div id="admin-action-board" class="mb-6">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="font-display font-bold text-ink text-sm flex items-center gap-2"><i data-lucide="bell-ring" class="w-4 h-4 text-honeydeep"></i> Perlu Tindakan</h2>
+              <button onclick="window.refreshActionBoard()" class="text-[11px] font-bold text-forest hover:underline">Muat semula</button>
+            </div>
+            <div id="admin-action-cards" class="grid grid-cols-2 lg:grid-cols-5 gap-2.5"><p class="col-span-full text-inksoft text-xs italic">Memuatkan...</p></div>
+          </div>
+
           <div class="flex gap-2 overflow-x-auto no-scrollbar mb-6 border-b border-sand pb-px">
             <button data-tab="produk" onclick="window.setAdminTab('produk')" class="admin-tab-btn px-4 py-2.5 rounded-t-xl text-sm font-bold shrink-0 bg-forest text-white">Produk</button>
             <button data-tab="kategori" onclick="window.setAdminTab('kategori')" class="admin-tab-btn px-4 py-2.5 rounded-t-xl text-sm font-bold shrink-0 bg-cream text-inksoft">Kategori</button>
@@ -1794,6 +1802,8 @@
                 <option value="Dihantar">Dihantar</option>
                 <option value="Selesai">Selesai</option>
                 <option value="Dibatalkan">Dibatalkan</option>
+                <option value="perlu-sahkan">Bayaran belum disahkan</option>
+                <option value="lewat24">Baru &gt; 24 jam</option>
               </select>
             </div>
             <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
@@ -6032,6 +6042,47 @@ window.toggleKwReviewProductActive = async function(id){
     showToast(e && e.message ? e.message : 'Gagal kemaskini status aktif','alert-circle');
   }
 }
+
+// ---- Papan "Perlu Tindakan" (admin) ----
+function isOrderPaymentPending(o){ return o.status!=='Dibatalkan' && o.paymentStatus!=='Disahkan'; }
+function isOrderOverdue24(o){ return o.status==='Baru' && (Date.now()-new Date(o.createdAt).getTime())>24*3600*1000; }
+window.refreshActionBoard = async function(){
+  const box = document.getElementById('admin-action-cards');
+  if(!box) return;
+  const [ordR, kwR, payR] = await Promise.allSettled([
+    window.fbAdminListOrders(),
+    window.fbAdminListKawasanProducts(),
+    window.fbAdminListPendingPayouts(),
+  ]);
+  const cnt = r => r.status==='fulfilled';
+  let orders = cnt(ordR) ? ordR.value : null;
+  if(orders) appKPOrders = orders;
+  const low = (appProducts||[]).filter(p=>!String(p.id).startsWith('KWP-') && p.active!==false && !p.preorder && p.stock<=5);
+  const payoutN = cnt(payR) ? ['kawasan','cawangan','agent'].reduce((n,k)=>n+((payR.value[k]||[]).length),0) : null;
+  const cards = [
+    { label:'Tempahan Baru > 24 jam', n: orders ? orders.filter(isOrderOverdue24).length : null, tab:'tempahan', filter:'lewat24', icon:'clock' },
+    { label:'Bayaran Belum Disahkan', n: orders ? orders.filter(isOrderPaymentPending).length : null, tab:'tempahan', filter:'perlu-sahkan', icon:'receipt' },
+    { label:'Stok Rendah (≤5)', n: low.length, tab:'produk', icon:'package' },
+    { label:'Produk Kawasan Menunggu', n: cnt(kwR) ? kwR.value.filter(p=>(p.approvalStatus||'Menunggu')==='Menunggu').length : null, tab:'kwreview', icon:'clipboard-check' },
+    { label:'Komisen Belum Dibayar', n: payoutN, tab:'bayaran', icon:'wallet', unit:' akaun' },
+  ];
+  box.innerHTML = cards.map(c=>{
+    const unknown = c.n===null;
+    const hot = !unknown && c.n>0;
+    return `<button onclick="window.openActionCard('${c.tab}','${c.filter||''}')" class="text-left rounded-2xl border p-3 transition-colors ${hot?'bg-honey/20 border-honeydeep/40 hover:bg-honey/30':'bg-white border-sand hover:bg-cream'}">
+      <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase ${hot?'text-honeydeep':'text-inksoft'}"><i data-lucide="${c.icon}" class="w-3.5 h-3.5"></i><span>${c.label}</span></div>
+      <p class="font-display font-bold text-2xl mt-1 ${hot?'text-ink':'text-forest'}">${unknown?'?':c.n}<span class="text-[10px] font-medium text-inksoft">${unknown?' gagal muat':(c.unit||'')}</span></p>
+    </button>`;
+  }).join('');
+  if(window.lucide) lucide.createIcons();
+}
+window.openActionCard = function(tab, filter){
+  if(filter){
+    const sel = document.getElementById('admin-order-filter');
+    if(sel) sel.value = filter;
+  }
+  window.setAdminTab(tab);
+}
 function renderAdminView(){
   const loginWrap = document.getElementById('admin-login-wrap');
   const dashWrap = document.getElementById('admin-dashboard-wrap');
@@ -6039,6 +6090,7 @@ function renderAdminView(){
   if(!isAdminIn){ loginWrap.classList.remove('hidden'); dashWrap.classList.add('hidden'); return; }
   loginWrap.classList.add('hidden'); dashWrap.classList.remove('hidden');
   window.setAdminTab(adminCurrentTab);
+  window.refreshActionBoard();
   window.refreshEasyParcelBalanceBadge();
 }
 // Called from the Firebase module script whenever auth state resolves,
@@ -6462,7 +6514,9 @@ function renderAdminOrders(){
   const filter = document.getElementById('admin-order-filter').value;
   const search = (document.getElementById('admin-order-search').value||'').trim().toLowerCase();
   let list = appKPOrders.slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-  if(filter!=='all') list = list.filter(o=>o.status===filter);
+  if(filter==='perlu-sahkan') list = list.filter(isOrderPaymentPending);
+  else if(filter==='lewat24') list = list.filter(isOrderOverdue24);
+  else if(filter!=='all') list = list.filter(o=>o.status===filter);
   if(search) list = list.filter(o=>(o.phone||'').toLowerCase().includes(search) || (o.customerName||'').toLowerCase().includes(search) || (o.orderId||'').toLowerCase().includes(search));
   document.getElementById('admin-order-count').innerText = list.length+' tempahan';
   tbody.innerHTML = list.map((o,idx)=>`
