@@ -604,15 +604,44 @@
     return out;
   };
 
+  // --- Audit log (#30): rekod siapa/bila/apa berubah. Gagal senyap jika peraturan menolak. ---
+  const AUDIT_KEYS = ['price','harga','stock','stok','active','komisen','commission','name','nama','sizes'];
+  async function auditWrite(coll, id, action, before, after) {
+    try {
+      const u = fbAuth.currentUser;
+      const pick = o => { if(!o) return null; const r={}; Object.keys(o).forEach(k=>{ const v=o[k]; if(typeof v==='string'&&v.length>300) return; if(typeof v==='object'&&v!==null&&JSON.stringify(v).length>600) return; r[k]=v; }); return r; };
+      const diff = {};
+      if (before && after) Object.keys(after).forEach(k=>{ if (JSON.stringify(before[k])!==JSON.stringify(after[k])) diff[k]={d:pick({v:before[k]}).v,k:pick({v:after[k]}).v}; });
+      const rid = 'A-' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+      await setDoc(kpDoc('auditLog', rid), {
+        at: Date.now(), by: (u && (u.email || u.uid)) || 'tidak diketahui', coll, docId: String(id), action,
+        changed: Object.keys(diff).slice(0,30), diff: action==='ubah' ? JSON.parse(JSON.stringify(diff, (k,v)=> (typeof v==='string'&&v.length>300)?v.slice(0,300):v)) : null,
+        snapshot: action==='padam' ? pick(before) : null
+      });
+    } catch(e) { console.warn('auditLog gagal (semak peraturan Firestore):', e && e.code || e); }
+  }
+  async function auditBefore(coll, id) {
+    try { const sn = await getDoc(kpDoc(coll, id)); return sn.exists() ? sn.data() : null; } catch(e) { return null; }
+  }
+
+  window.fbAdminListAudit = async function(n) {
+    const snap = await getDocs(query(kpCol('auditLog'), orderBy('at', 'desc'), limit(n || 50)));
+    const out = []; snap.forEach(d => out.push({ id: d.id, ...d.data() })); return out;
+  };
+
   window.fbAdminSaveProduct = async function(product) {
     const id = product.id || ('P-' + Date.now().toString(36) + Math.random().toString(36).slice(2,6));
     const { id: _drop, ...data } = product;
+    const _b = await auditBefore('products', id);
     await setDoc(kpDoc('products', id), data, { merge: true });
+    auditWrite('products', id, _b ? 'ubah' : 'cipta', _b, _b ? { ..._b, ...data } : data);
     return { ok: true, id };
   };
 
   window.fbAdminDeleteProduct = async function(id) {
+    const _b = await auditBefore('products', id);
     await deleteDoc(kpDoc('products', id));
+    auditWrite('products', id, 'padam', _b, null);
     return { ok: true };
   };
 
@@ -625,12 +654,16 @@
 
   window.fbAdminSaveCategory = async function(category) {
     const { key, ...data } = category;
+    const _b = await auditBefore('categories', key);
     await setDoc(kpDoc('categories', key), data, { merge: true });
+    auditWrite('categories', key, _b ? 'ubah' : 'cipta', _b, _b ? { ..._b, ...data } : data);
     return { ok: true, key };
   };
 
   window.fbAdminDeleteCategory = async function(key) {
+    const _b = await auditBefore('categories', key);
     await deleteDoc(kpDoc('categories', key));
+    auditWrite('categories', key, 'padam', _b, null);
     return { ok: true };
   };
 
@@ -640,7 +673,9 @@
   };
 
   window.fbAdminSaveSiteContent = async function(content) {
+    const _b = await auditBefore('meta', 'siteContent');
     await setDoc(kpDoc('meta', 'siteContent'), content, { merge: true });
+    auditWrite('meta', 'siteContent', 'ubah', _b, _b ? { ..._b, ...content } : content);
     return { ok: true };
   };
 
@@ -1925,6 +1960,13 @@
 
           <!-- TAB LAPORAN -->
           <div id="admin-tab-laporan" class="admin-tab-panel hidden">
+            <div class="bg-white border border-sand rounded-3xl p-4 mb-6">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="font-bold text-sm text-forest">Log Audit (perubahan admin)</h3>
+                <button onclick="window.loadAuditLog()" class="bg-leaflight text-forest font-bold text-xs px-3 py-2 rounded-xl">Muat / Segar</button>
+              </div>
+              <div id="audit-log-box" class="mt-3 text-xs text-inksoft" style="max-height:260px;overflow:auto">Tekan "Muat / Segar" untuk lihat 50 perubahan terkini (produk, kategori, tetapan).</div>
+            </div>
             <div class="bg-white border border-sand rounded-3xl p-4 mb-6">
               <div class="flex flex-wrap items-end gap-3">
                 <div>
@@ -5657,6 +5699,20 @@ window.logoutAdmin = async function(){
   renderAdminView();
   showToast('Berjaya log keluar','log-out');
 }
+window.loadAuditLog = async function(){
+  const box = document.getElementById('audit-log-box'); if(!box) return;
+  box.textContent = 'Memuatkan...';
+  try{
+    const rows = await window.fbAdminListAudit(50);
+    if(!rows.length){ box.textContent = 'Belum ada rekod.'; return; }
+    const esc = t => String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    box.innerHTML = rows.map(r=>{
+      const t = new Date(r.at).toLocaleString('ms-MY',{hour12:false});
+      const det = r.action==='ubah' && r.diff ? Object.keys(r.diff).slice(0,6).map(k=>esc(k)+': '+esc(JSON.stringify(r.diff[k].d))+' → '+esc(JSON.stringify(r.diff[k].k))).join('<br>') : (r.action==='padam'?'dipadam':'baharu');
+      return '<div style="border-bottom:1px solid #E7DFCB;padding:6px 0"><b>'+esc(r.action)+'</b> '+esc(r.coll)+'/'+esc(r.docId)+' <span style="color:#6B7A72">· '+esc(r.by)+' · '+esc(t)+'</span><div style="margin-top:2px;word-break:break-word">'+det+'</div></div>';
+    }).join('');
+  }catch(e){ box.textContent = 'Gagal memuat log (peraturan Firestore belum benarkan koleksi auditLog?): '+((e&&e.code)||e); }
+};
 window.setAdminTab = function(tab){
   adminCurrentTab = tab;
   ['produk','kategori','tempahan','ejen','kawasanadmin','cawanganadmin','kwreview','bayaran','laporan','tetapan'].forEach(t=>{
