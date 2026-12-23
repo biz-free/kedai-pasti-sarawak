@@ -4086,7 +4086,18 @@ window.saveCheckoutDraft = function(){
     localStorage.setItem(CO_DRAFT_KEY, JSON.stringify(d));
   }catch(e){}
 };
-window.clearCheckoutDraft = function(){ try{ localStorage.removeItem(CO_DRAFT_KEY); }catch(e){} };
+window.clearCheckoutDraft = function(){ try{ localStorage.removeItem(CO_DRAFT_KEY); localStorage.removeItem('pasti_co_idem'); }catch(e){} };
+// #16 Kunci idempotensi: sama selagi kandungan troli sama (cubaan semula selamat), baharu jika troli berubah
+window.getOrderIdemKey = function(){
+  const sig = JSON.stringify(cart.map(c=>[c.id,c.qty,c.size||'']));
+  try{
+    const o = JSON.parse(localStorage.getItem('pasti_co_idem')||'null');
+    if(o && o.sig===sig && o.key) return o.key;
+  }catch(e){}
+  const key = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2,12);
+  try{ localStorage.setItem('pasti_co_idem', JSON.stringify({sig, key})); }catch(e){}
+  return key;
+};
 window.restoreCheckoutDraft = function(){
   try{
     const raw = localStorage.getItem(CO_DRAFT_KEY); if(!raw) return;
@@ -4364,6 +4375,7 @@ window.submitOrder = async function(){
 
   if(cart.length===0){ showToast('Troli kosong','alert-circle'); return; }
   if(!nama || !phone || !alamat || !poskod || !bandar || !state){ showToast('Sila lengkapkan semua maklumat wajib (*)','alert-circle'); return; }
+  { const pd = phone.replace(/\D/g,''); if(pd.length<9 || pd.length>13){ showToast('Format nombor telefon tidak sah','alert-circle'); return; } }
   if(!selectedShipping){ showToast('Sila kira kos penghantaran / pilih PASTI kawasan dahulu','alert-circle'); return; }
   if(!payAmount || !payReceipt){ showToast('Sila lengkapkan butiran bayaran & URL resit','alert-circle'); return; }
 
@@ -4383,6 +4395,7 @@ window.submitOrder = async function(){
     pickupKawasanCode: window.pickupKawasanCode || '',
     agentCode,
     paymentTxnDate: payDate, paymentTxnTime: payTime, paymentAmount: payAmount, receiptImageUrl: payReceipt,
+    idempotencyKey: window.getOrderIdemKey(),
   };
 
   if(typeof window.fbSubmitOrder !== 'function'){ showToast('Sistem tempahan belum sedia, cuba lagi sebentar','alert-circle'); return; }
