@@ -965,6 +965,7 @@
         <div id="cart-empty" class="hidden text-center py-16">
           <i data-lucide="shopping-bag" class="w-10 h-10 text-inksoft mx-auto mb-2"></i>
           <p class="text-inksoft text-sm font-semibold mb-4">Troli anda kosong.</p>
+          <button id="cart-restore-btn" onclick="window.restoreSavedCart()" class="hidden mb-3 bg-white border border-forest text-forest font-bold px-6 py-3 rounded-2xl">Pulihkan troli terakhir</button><br>
           <button onclick="window.showView('catalog')" class="bg-forest text-white font-bold px-6 py-3 rounded-2xl">Mula Beli-Belah</button>
         </div>
         <div id="cart-summary-wrap" class="hidden bg-white border border-sand rounded-3xl p-5 shadow-sm">
@@ -997,7 +998,7 @@
                 <p class="text-inksoft text-xs">Log masuk sebagai <span id="co-account-email" class="font-bold text-ink"></span></p>
                 <button type="button" onclick="window.doCustomerLogout().then(()=>renderCheckoutEnter())" class="text-xs font-bold text-red-500">Log Keluar</button>
               </div>
-              <div class="bg-white border border-sand rounded-3xl p-5 shadow-sm">
+              <div id="co-sec-alamat" class="bg-white border border-sand rounded-3xl p-5 shadow-sm co-section">
                 <h3 class="font-display font-bold text-ink mb-4 flex items-center gap-2"><i data-lucide="user" class="w-4 h-4 text-forest"></i> Maklumat Pelanggan</h3>
                 <div class="grid sm:grid-cols-2 gap-3">
                   <div class="sm:col-span-2">
@@ -1048,7 +1049,7 @@
                 </div>
               </div>
 
-              <div class="bg-white border border-sand rounded-3xl p-5 shadow-sm">
+              <div id="co-sec-hantar" class="bg-white border border-sand rounded-3xl p-5 shadow-sm co-section">
                 <h3 class="font-display font-bold text-ink mb-4 flex items-center gap-2"><i data-lucide="truck" class="w-4 h-4 text-forest"></i> Penghantaran</h3>
                 <div id="co-ship-mode-tabs" class="grid grid-cols-2 gap-2 mb-4">
                   <button type="button" data-shipmode="pickup" onclick="window.setShipMode('pickup')" class="co-shipmode-btn bg-forest text-white text-xs font-bold px-3 py-2.5 rounded-xl transition-colors">Ambil di PASTI Kawasan</button>
@@ -1082,7 +1083,7 @@
                 </div>
               </div>
 
-              <div class="bg-white border border-sand rounded-3xl p-5 shadow-sm">
+              <div id="co-sec-bayar" class="bg-white border border-sand rounded-3xl p-5 shadow-sm co-section">
                 <h3 class="font-display font-bold text-ink mb-4 flex items-center gap-2"><i data-lucide="qr-code" class="w-4 h-4 text-forest"></i> Bayaran (QR Sahaja)</h3>
                 <div id="co-qr-wrap" class="bg-cream rounded-2xl p-4 text-center mb-4">
                   <img id="co-qr-img" src="" alt="QR Pembayaran" class="w-40 h-40 object-contain mx-auto rounded-xl hidden">
@@ -1122,6 +1123,11 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div id="co-sticky-bar" style="display:none;position:fixed;left:0;right:0;bottom:56px;z-index:45;background:#fff;border-top:1px solid #E7DFCB;padding:8px 14px;box-shadow:0 -4px 14px rgba(0,0,0,.08);align-items:center;justify-content:space-between;gap:12px">
+          <div><div style="font-size:10px;color:#6B7A72;font-weight:700">Jumlah</div><div id="co-sticky-total" style="font-weight:800;color:#0B5D3B;font-size:18px">RM 0.00</div></div>
+          <button type="button" onclick="window.submitOrder()" style="background:#0B5D3B;color:#fff;font-weight:700;padding:12px 22px;border-radius:16px;font-size:14px">Hantar Tempahan</button>
         </div>
 
         <div id="checkout-success" class="hidden max-w-lg mx-auto text-center py-10">
@@ -3370,7 +3376,19 @@ async function loadAllData(){
 async function persistProducts(){ try{ await window.storage.set('alhaddad:products', JSON.stringify(appProducts), true); }catch(e){} }
 async function persistAgents(){ try{ await window.storage.set('alhaddad:agents', JSON.stringify(appAgents), true); }catch(e){} }
 async function persistOrders(){ try{ await window.storage.set('alhaddad:orders', JSON.stringify(appOrders), true); }catch(e){} }
-async function persistCart(){ try{ await window.storage.set('alhaddad:cart', JSON.stringify(cart), false); }catch(e){} }
+async function persistCart(){
+  try{ await window.storage.set('alhaddad:cart', JSON.stringify(cart), false); }catch(e){}
+  // #28 Snapshot troli terakhir ke akaun (hanya bila log masuk & troli tidak kosong)
+  try{
+    if(cart.length && typeof window.fbCustomerCurrentUid==='function' && window.fbCustomerCurrentUid() && typeof window.fbCustomerSaveProfile==='function'){
+      clearTimeout(window._cartSnapT);
+      window._cartSnapT = setTimeout(()=>{
+        const lastCart = cart.map(c=>({ id:c.id, size:c.size||'', qty:c.qty }));
+        window.fbCustomerSaveProfile({ lastCart, lastCartAt: Date.now() }).catch(()=>{});
+      }, 1500);
+    }
+  }catch(e){}
+}
 async function persistSession(val){ try{ if(val) await window.storage.set('alhaddad:session', JSON.stringify(val), false); else await window.storage.delete('alhaddad:session', false); }catch(e){} }
 
 /* ================= RENDER: SHARED PRODUCT TILE ================= */
@@ -3867,7 +3885,7 @@ function renderCart(){
   const empty = document.getElementById('cart-empty');
   const summary = document.getElementById('cart-summary-wrap');
   if(!list) return;
-  if(cart.length===0){ list.innerHTML=''; empty.classList.remove('hidden'); summary.classList.add('hidden'); icons(); return; }
+  if(cart.length===0){ list.innerHTML=''; empty.classList.remove('hidden'); summary.classList.add('hidden'); window.refreshRestoreBtn(); icons(); return; }
   empty.classList.add('hidden'); summary.classList.remove('hidden');
   list.innerHTML = cart.map(cartItemHTML).join('');
   const subtotal = cart.reduce((s,c)=>s+c.price*c.qty,0);
@@ -3875,6 +3893,44 @@ function renderCart(){
   document.getElementById('cart-total').innerText = formatRM(subtotal);
   icons();
 }
+// ---- #28 Beli Semula & Pulihkan troli ----
+window.addItemsToCartSafe = function(list){
+  let added=0, skipped=0;
+  (list||[]).forEach(it=>{
+    const pid = it.productId || it.id;
+    const p = appProducts.find(x=>x.id===pid);
+    const sizes = p && Array.isArray(p.sizes) ? p.sizes : [];
+    const sizeOk = !sizes.length || sizes.some(s=>s.label===(it.size||''));
+    if(!p || p.active===false || p.stock<=0 || !sizeOk){ skipped++; return; }
+    const before = cart.reduce((n,c)=>n+c.qty,0);
+    window.addToCart(pid, Math.max(1, it.qty||1), it.size||'');
+    if(cart.reduce((n,c)=>n+c.qty,0)>before) added++; else skipped++;
+  });
+  return { added, skipped };
+};
+window._akaunOrders = [];
+window.reorderFromOrder = function(i){
+  const o = window._akaunOrders[i]; if(!o) return;
+  const r = window.addItemsToCartSafe(o.items);
+  if(!r.added){ showToast('Item tempahan ini tidak lagi tersedia','alert-circle'); return; }
+  if(r.skipped) showToast(r.skipped+' item tidak tersedia & dilangkau','alert-circle');
+  window.showView('cart');
+};
+window.refreshRestoreBtn = async function(){
+  const btn = document.getElementById('cart-restore-btn'); if(!btn) return;
+  btn.classList.add('hidden');
+  try{
+    if(!(window.fbCustomerCurrentUid && window.fbCustomerCurrentUid())) return;
+    const prof = await window.fbCustomerGetProfile();
+    window._savedCart = Array.isArray(prof.lastCart) ? prof.lastCart : [];
+    if(window._savedCart.length && cart.length===0) btn.classList.remove('hidden');
+  }catch(e){}
+};
+window.restoreSavedCart = function(){
+  const r = window.addItemsToCartSafe(window._savedCart);
+  if(!r.added) showToast('Item troli lama tidak lagi tersedia','alert-circle');
+  else if(r.skipped) showToast(r.skipped+' item tidak tersedia & dilangkau','alert-circle');
+};
 window.updateCartQty = function(id, delta, size){
   const item = cart.find(c=>c.id===id && (c.size||'')===(size||''));
   if(!item) return;
@@ -4183,6 +4239,7 @@ function renderCheckoutEnter(){
   const today = new Date().toISOString().slice(0,10);
   document.getElementById('co-pay-date').value = today;
 
+  window.initCoAccordion();
   window.restoreCheckoutDraft();
   const uid = typeof window.fbCustomerCurrentUid==='function' ? window.fbCustomerCurrentUid() : null;
   document.getElementById('co-guest-prompt').classList.toggle('hidden', !!uid);
@@ -4368,6 +4425,83 @@ window.verifyCartFresh = async function(){
   }
   return { ok:true };
 };
+// ---- #29 Accordion + pengesahan inline + bar melekat ----
+window.toggleCoSection = function(id, force){
+  const sec = document.getElementById(id); if(!sec) return;
+  const kids = Array.from(sec.children).filter(el=>el.tagName!=='H3');
+  const open = force!==undefined ? force : (sec.getAttribute('data-collapsed')==='1');
+  kids.forEach(el=>{ el.style.display = open ? '' : 'none'; });
+  sec.setAttribute('data-collapsed', open ? '0' : '1');
+  const ch = sec.querySelector('h3 .co-chev'); if(ch) ch.textContent = open ? '▾' : '▸';
+};
+window.initCoAccordion = function(){
+  document.querySelectorAll('.co-section').forEach(sec=>{
+    const h = sec.querySelector('h3'); if(!h || h.getAttribute('data-acc')) return;
+    h.setAttribute('data-acc','1'); h.style.cursor='pointer';
+    h.insertAdjacentHTML('beforeend','<span class="co-chev" style="margin-left:auto;color:#6B7A72">▾</span>');
+    h.addEventListener('click', ()=>window.toggleCoSection(sec.id));
+  });
+};
+window.setCoFieldError = function(id, msg){
+  const el = document.getElementById(id); if(!el) return;
+  let m = document.getElementById(id+'-err');
+  if(msg){
+    el.style.borderColor = '#DC2626';
+    if(!m){ m = document.createElement('p'); m.id = id+'-err'; m.style.cssText='color:#DC2626;font-size:11px;font-weight:600;margin-top:3px'; el.insertAdjacentElement('afterend', m); }
+    m.textContent = msg;
+  } else { el.style.borderColor=''; if(m) m.remove(); }
+};
+document.addEventListener('input', e=>{ const t=e.target; if(t && t.id && t.id.indexOf('co-')===0 && document.getElementById(t.id+'-err')) window.setCoFieldError(t.id,''); });
+window.validateCheckoutInline = function(){
+  const v = id => (document.getElementById(id)||{value:''}).value.trim();
+  const pd = v('co-phone').replace(/\D/g,'');
+  const checks = [
+    ['co-nama', !v('co-nama'), 'Sila isi nama penuh', 'co-sec-alamat'],
+    ['co-phone', !v('co-phone') ? true : (pd.length<9||pd.length>13), !v('co-phone')?'Sila isi nombor telefon':'Format nombor telefon tidak sah', 'co-sec-alamat'],
+    ['co-alamat', !v('co-alamat'), 'Sila isi alamat', 'co-sec-alamat'],
+    ['co-poskod', !v('co-poskod'), 'Sila isi poskod', 'co-sec-alamat'],
+    ['co-bandar', !v('co-bandar'), 'Sila isi bandar', 'co-sec-alamat'],
+    ['co-negeri', !v('co-negeri'), 'Sila pilih negeri', 'co-sec-alamat'],
+    ['co-pay-amount', !v('co-pay-amount'), 'Sila isi jumlah dibayar', 'co-sec-bayar'],
+  ];
+  let first = null;
+  checks.forEach(([id,bad,msg,sec])=>{
+    window.setCoFieldError(id, bad ? msg : '');
+    if(bad && !first) first = {id, sec};
+  });
+  if(!first && !selectedShipping){
+    window.toggleCoSection('co-sec-hantar', true);
+    const sec = document.getElementById('co-sec-hantar'); if(sec) sec.scrollIntoView({behavior:'smooth', block:'center'});
+    showToast('Sila kira kos penghantaran / pilih PASTI kawasan dahulu','alert-circle');
+    return false;
+  }
+  if(!first && !v('co-pay-receipt')){
+    window.toggleCoSection('co-sec-bayar', true);
+    const sec = document.getElementById('co-sec-bayar'); if(sec) sec.scrollIntoView({behavior:'smooth', block:'center'});
+    showToast('Sila muat naik resit bayaran','alert-circle');
+    return false;
+  }
+  if(first){
+    window.toggleCoSection(first.sec, true);
+    const el = document.getElementById(first.id);
+    el.scrollIntoView({behavior:'smooth', block:'center'});
+    setTimeout(()=>{ try{ el.focus({preventScroll:true}); }catch(e){} }, 300);
+    showToast('Sila betulkan medan bertanda merah','alert-circle');
+    return false;
+  }
+  return true;
+};
+window.syncCoStickyBar = function(){
+  const bar = document.getElementById('co-sticky-bar'); if(!bar) return;
+  const view = document.getElementById('view-checkout');
+  const wrap = document.getElementById('checkout-form-wrap');
+  const show = view && !view.classList.contains('hidden') && wrap && !wrap.classList.contains('hidden') && window.innerWidth<1024;
+  bar.style.display = show ? 'flex' : 'none';
+  const t = document.getElementById('co-total'), st = document.getElementById('co-sticky-total');
+  if(t && st) st.textContent = t.textContent;
+};
+setInterval(window.syncCoStickyBar, 500);
+window.addEventListener('resize', window.syncCoStickyBar);
 window.submitOrder = async function(){
   if(window._submittingOrder) return;
   const nama = document.getElementById('co-nama').value.trim();
@@ -4384,10 +4518,7 @@ window.submitOrder = async function(){
   const payTime = document.getElementById('co-pay-time').value;
 
   if(cart.length===0){ showToast('Troli kosong','alert-circle'); return; }
-  if(!nama || !phone || !alamat || !poskod || !bandar || !state){ showToast('Sila lengkapkan semua maklumat wajib (*)','alert-circle'); return; }
-  { const pd = phone.replace(/\D/g,''); if(pd.length<9 || pd.length>13){ showToast('Format nombor telefon tidak sah','alert-circle'); return; } }
-  if(!selectedShipping){ showToast('Sila kira kos penghantaran / pilih PASTI kawasan dahulu','alert-circle'); return; }
-  if(!payAmount || !payReceipt){ showToast('Sila lengkapkan butiran bayaran & URL resit','alert-circle'); return; }
+  if(!window.validateCheckoutInline()) return;
 
   let agentCode = null;
   if(agentCodeRaw){
@@ -4842,7 +4973,8 @@ async function renderAkaunView(){
   try{
     const toMillis = v => (v && typeof v.toDate==='function') ? v.toDate().getTime() : new Date(v||0).getTime();
     const orders = (await window.fbCustomerGetOrders()).sort((a,b)=>toMillis(b.createdAt)-toMillis(a.createdAt));
-    ordersEl.innerHTML = orders.length ? orders.map(o=>`
+    window._akaunOrders = orders;
+    ordersEl.innerHTML = orders.length ? orders.map((o,oi)=>`
       <div class="bg-white border border-sand rounded-2xl p-4">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
@@ -4853,6 +4985,7 @@ async function renderAkaunView(){
         </div>
         ${o.kawasanHandoverStatus ? `<p class="text-[11px] text-forest font-bold mt-2 flex items-center gap-1.5"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Status Penghantaran ke PASTI Kawasan: ${escapeHtml(o.kawasanHandoverStatus)}</p>` : ''}
         ${o.busCompany ? `<p class="text-[11px] text-inksoft mt-1">Bas: ${escapeHtml(o.busCompany)} · No. Konsainan: ${escapeHtml(o.busConsignmentNo||'-')}</p>` : ''}
+        ${(o.items&&o.items.length) ? `<button onclick="window.reorderFromOrder(${oi})" class="mt-3 w-full bg-leaflight hover:bg-forest hover:text-white text-forest font-bold text-xs py-2 rounded-xl flex items-center justify-center gap-1.5 transition-colors"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Beli Semula</button>` : ''}
       </div>`).join('') : `<p class="text-inksoft text-sm italic text-center py-6">Belum ada tempahan lagi.</p>`;
     icons();
   }catch(e){
