@@ -42,6 +42,20 @@
     async set(key, value){ try{ localStorage.setItem(key, value); }catch(e){} },
     async delete(key){ try{ localStorage.removeItem(key); }catch(e){} },
   };
+  // #46 Penanda luar talian + tandakan butang hantar tempahan
+  (function(){
+    function upd(){
+      var off = navigator.onLine===false || window.__pastiOfflineData===true;
+      var el = document.getElementById('pasti-offline-bar');
+      if(off && !el){ el=document.createElement('div'); el.id='pasti-offline-bar'; el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#92400e;color:#fff;font:600 12px sans-serif;text-align:center;padding:4px 8px'; el.textContent='Luar talian: papar katalog tersimpan. Hantar tempahan selepas sambungan pulih.'; document.body.appendChild(el); }
+      if(!off && el) el.remove();
+      document.querySelectorAll('#co-submit-btn').forEach(function(b){ b.style.opacity = off ? '.6' : ''; b.title = off ? 'Luar talian' : ''; });
+    }
+    window.addEventListener('online', function(){ window.__pastiOfflineData=false; upd(); });
+    window.addEventListener('offline', upd);
+    document.addEventListener('DOMContentLoaded', upd);
+    setInterval(upd, 4000);
+  })();
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -597,12 +611,25 @@
   // --- Direct Firestore access (rules-gated) for products, site content,
   // and customer accounts — no Cloud Function round-trip needed for these. ---
 
-  window.fbListProductsPublic = async function() {
-    const snap = await getDocs(kpCol('products'));
-    const out = [];
-    snap.forEach(d => out.push({ id: d.id, ...d.data() }));
-    return out;
-  };
+  // #46 Mod luar talian: simpan snapshot katalog; jika rangkaian gagal, guna salinan terakhir.
+  async function listWithSnapshot(coll) {
+    const key = 'pasti_snap_' + coll;
+    try {
+      const snap = await getDocs(kpCol(coll));
+      const out = [];
+      snap.forEach(d => out.push({ id: d.id, ...d.data() }));
+      try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d: out })); } catch(e) {}
+      return out;
+    } catch (e) {
+      try {
+        const c = JSON.parse(localStorage.getItem(key) || 'null');
+        if (c && Array.isArray(c.d) && c.d.length) { window.__pastiOfflineData = true; return c.d; }
+      } catch (e2) {}
+      throw e;
+    }
+  }
+
+  window.fbListProductsPublic = async function() { return listWithSnapshot('products'); };
 
   // --- Audit log (#30): rekod siapa/bila/apa berubah. Gagal senyap jika peraturan menolak. ---
   const AUDIT_KEYS = ['price','harga','stock','stok','active','komisen','commission','name','nama','sizes'];
@@ -645,12 +672,7 @@
     return { ok: true };
   };
 
-  window.fbListCategoriesPublic = async function() {
-    const snap = await getDocs(kpCol('categories'));
-    const out = [];
-    snap.forEach(d => out.push({ id: d.id, ...d.data() }));
-    return out;
-  };
+  window.fbListCategoriesPublic = async function() { return listWithSnapshot('categories'); };
 
   window.fbAdminSaveCategory = async function(category) {
     const { key, ...data } = category;
@@ -4546,6 +4568,7 @@ setInterval(window.syncCoStickyBar, 500);
 window.addEventListener('resize', window.syncCoStickyBar);
 window.submitOrder = async function(){
   if(window._submittingOrder) return;
+  if(navigator.onLine===false){ showToast('Anda luar talian. Troli & draf disimpan; hantar tempahan bila sambungan pulih.','alert-circle'); return; }
   const nama = document.getElementById('co-nama').value.trim();
   const phone = document.getElementById('co-phone').value.trim();
   const email = document.getElementById('co-email').value.trim();

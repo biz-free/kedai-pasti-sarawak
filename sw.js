@@ -23,7 +23,7 @@ try{
   });
 }catch(e){ /* messaging unsupported in this context — ignore */ }
 
-const CACHE_NAME = 'kedai-pasti-shell-v1';
+const CACHE_NAME = 'kedai-pasti-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -42,7 +42,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
-      keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+      keys.filter((k) => k !== CACHE_NAME && k !== 'kedai-pasti-img-v1').map((k) => caches.delete(k))
     ))
   );
   self.clients.claim();
@@ -55,6 +55,18 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // #46: imej produk (Firebase Storage / CDN) - stale-while-revalidate supaya katalog tetap ada gambar luar talian.
+  const isImg = req.destination === 'image' && /^https:/.test(url.protocol) &&
+    (url.hostname.endsWith('firebasestorage.googleapis.com') || url.hostname.endsWith('firebasestorage.app') || url.hostname.endsWith('googleusercontent.com'));
+  if (isImg) {
+    event.respondWith(
+      caches.open('kedai-pasti-img-v1').then((cache) => cache.match(req).then((cached) => {
+        const net = fetch(req).then((res) => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()); return res; }).catch(() => cached);
+        return cached || net;
+      }))
+    );
+    return;
+  }
   if (url.origin !== self.location.origin) return;
 
   const isHtml = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
