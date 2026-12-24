@@ -141,6 +141,7 @@
   const callAdminSaveKawasan = httpsCallable(fbFns, 'adminSaveKawasan');
   const callAdminDeleteKawasan = httpsCallable(fbFns, 'adminDeleteKawasan');
   const callSubmitOrder = httpsCallable(fbFns, 'submitOrder');
+  const callAttachOrderReceipt = httpsCallable(fbFns, 'attachOrderReceipt');
   const callAdminListOrders = httpsCallable(fbFns, 'adminListOrders');
   const callAdminUpdateOrderStatus = httpsCallable(fbFns, 'adminUpdateOrderStatus');
   const callAdminConfirmPayment = httpsCallable(fbFns, 'adminConfirmPayment');
@@ -434,6 +435,13 @@
 
   window.fbSubmitOrder = async function(order) {
     const res = await callSubmitOrder(order);
+    return res.data;
+  };
+
+  // #44: muat naik resit melalui pautan bertoken (pelayan sahkan token + luput 24 jam). Perlu fungsi attachOrderReceipt (lihat backend-patches/).
+  window.fbAttachReceipt = async function(orderId, token, file) {
+    const url = await window.fbUploadImage(file, 'payment-receipts');
+    const res = await callAttachOrderReceipt({ orderId, token, receiptImageUrl: url });
     return res.data;
   };
 
@@ -2400,6 +2408,21 @@
       </div>
     </section>
 
+    <!-- ==================== VIEW: RESIT (pautan bertoken #44) ==================== -->
+    <section id="view-resit" class="hidden">
+      <div class="max-w-md mx-auto px-4 sm:px-6 pt-8 pb-16">
+        <p class="text-honeydeep text-[11px] font-bold tracking-widest uppercase mb-2">PASTI Sarawak Mart Official</p>
+        <h1 class="font-display font-bold text-2xl text-ink mb-2">Muat Naik Resit Bayaran</h1>
+        <p class="text-inksoft text-sm mb-5">Tempahan <strong id="resit-orderid">-</strong>. Pautan ini sah 24 jam dan hanya menerima satu resit.</p>
+        <div id="resit-form" class="bg-white border border-sand rounded-3xl p-5 shadow-sm space-y-3">
+          <label class="flex items-center justify-center gap-2 bg-leaflight text-forest font-bold text-sm py-4 rounded-2xl cursor-pointer"><i data-lucide="upload" class="w-4 h-4"></i><span id="resit-status">Pilih gambar resit</span><input id="resit-file" type="file" accept="image/*" class="hidden" onchange="window.hantarResit(this)"></label>
+          <p class="text-[11px] text-inksoft">Gambar sahaja, maksimum 5 MB. Selepas dimuat naik, status tempahan dikemas kini dan admin akan mengesahkan bayaran.</p>
+        </div>
+        <p id="resit-done" class="hidden bg-leaflight text-forest font-bold text-sm rounded-2xl p-4 text-center">Resit diterima. Terima kasih! Admin akan mengesahkan bayaran anda.</p>
+        <p id="resit-err" class="hidden bg-red-50 text-red-700 font-semibold text-sm rounded-2xl p-4 mt-3"></p>
+      </div>
+    </section>
+
     <!-- ==================== VIEW: AKAUN SAYA ==================== -->
     <section id="view-akaun" class="hidden">
       <div class="max-w-2xl mx-auto px-4 sm:px-6 pt-8 pb-16">
@@ -3144,6 +3167,27 @@ window.uploadImageToField = async function(fileInputEl, targetInputId, folder){
   fileInputEl.value = '';
 }
 
+window.hantarResit = async function(inp){
+  const f0 = inp.files && inp.files[0]; if(!f0) return;
+  const st = document.getElementById('resit-status'), er = document.getElementById('resit-err');
+  er.classList.add('hidden');
+  if(f0.type && !f0.type.startsWith('image/')){ er.textContent='Sila pilih fail imej sahaja.'; er.classList.remove('hidden'); inp.value=''; return; }
+  if(f0.size > 25*1024*1024){ er.textContent='Gambar terlalu besar.'; er.classList.remove('hidden'); inp.value=''; return; }
+  st.textContent = 'Memuat naik...'; inp.disabled = true;
+  try{
+    const f = await compressImage(f0);
+    if(f.size > 5*1024*1024) throw new Error('Saiz gambar melebihi 5 MB selepas dimampatkan.');
+    if(typeof window.fbAttachReceipt !== 'function') throw new Error('Sistem belum sedia, cuba lagi.');
+    await window.fbAttachReceipt(window._resitOrder, window._resitToken, f);
+    document.getElementById('resit-form').classList.add('hidden');
+    document.getElementById('resit-done').classList.remove('hidden');
+  }catch(e){
+    st.textContent = 'Pilih gambar resit'; inp.disabled = false; inp.value = '';
+    er.textContent = 'Gagal: ' + (e && (e.message || e.code) || 'ralat') + ' (pautan mungkin telah luput atau sudah digunakan).';
+    er.classList.remove('hidden');
+  }
+};
+
 function showToast(msg, icon){
   const t = document.getElementById('toast');
   t.innerHTML = `<i data-lucide="${icon||'check-circle'}" class="w-4 h-4 text-honey shrink-0"></i><span>${escapeHtml(msg)}</span>`;
@@ -3828,11 +3872,11 @@ function updateCartBadge(){
 }
 
 /* ================= NAV / VIEW SWITCH ================= */
-const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','senaraiejen','pengurusan','tentang','faq','terma','privasi','semak','kawasanportal','cawanganportal','akaun'];
+const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','senaraiejen','pengurusan','tentang','faq','terma','privasi','semak','kawasanportal','cawanganportal','akaun','resit'];
 // Views excluded from URL hash routing — kept reachable only via their
 // existing in-app trigger (e.g. the disguised footer click for admin),
 // never via a direct/shareable link or browser history.
-const HIDDEN_FROM_ROUTING = ['admin'];
+const HIDDEN_FROM_ROUTING = ['admin','resit'];
 window.showView = function(name, pushHistory){
   if(!VIEW_IDS.includes(name)) name = 'home';
   VIEW_IDS.forEach(v=>{
@@ -4645,6 +4689,13 @@ window.submitOrder = async function(){
   const waMsg = encodeURIComponent(`Assalamualaikum, saya ingin sahkan tempahan ${result.orderId} atas nama ${nama}.\n\nProduk:\n${itemsText}\n\nJumlah: ${formatRM(total)}`);
   document.getElementById('success-whatsapp').href = `https://wa.me/${(siteContent.whatsappNumber||'60134636383')}?text=${waMsg}`;
 
+  if(result.receiptLink && /^https:\/\//.test(result.receiptLink)){
+    const wa = document.getElementById('success-whatsapp');
+    if(wa && !document.getElementById('success-receipt-link')){
+      const a = document.createElement('a'); a.id='success-receipt-link'; a.href=result.receiptLink; a.className='bg-forest text-white font-bold py-3 rounded-2xl flex items-center justify-center gap-2';
+      a.textContent = 'Muat naik resit bayaran (sah 24 jam)'; wa.parentNode.insertBefore(a, wa);
+    }
+  }
   showToast('Tempahan berjaya dihantar!','check-circle-2');
   window.scrollTo({top:0});
 }
@@ -7250,6 +7301,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     history.replaceState({}, '', window.location.pathname + window.location.search);
   } else if(initialHash && VIEW_IDS.includes(initialHash)){
     window.showView(initialHash, false);
+  }
+
+  const resitQ = new URLSearchParams(window.location.search);
+  if(resitQ.get('resit') && resitQ.get('t')){
+    window._resitOrder = resitQ.get('resit').slice(0,40); window._resitToken = resitQ.get('t').slice(0,64);
+    document.getElementById('resit-orderid').textContent = window._resitOrder;
+    window.showView('resit', false);
   }
 
   const produkId = (new URLSearchParams(window.location.search)).get('produk');
