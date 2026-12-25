@@ -1294,6 +1294,17 @@
             </div>
           </div>
 
+          <div id="agent-kpi-widget" class="bg-white border border-sand rounded-2xl p-5 mb-6">
+            <p class="text-[10px] uppercase tracking-widest font-bold text-inksoft mb-3">KPI Mingguan Anda</p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div><p class="text-[10px] text-inksoft font-bold">Jualan 7 hari</p><p id="agent-kpi-s7" class="font-display font-extrabold text-lg text-ink">-</p></div>
+              <div><p class="text-[10px] text-inksoft font-bold">Jualan 30 hari</p><p id="agent-kpi-s30" class="font-display font-extrabold text-lg text-ink">-</p></div>
+              <div><p class="text-[10px] text-inksoft font-bold">Kadar tempahan selesai</p><p id="agent-kpi-conv" class="font-display font-extrabold text-lg text-forest">-</p></div>
+              <div><p class="text-[10px] text-inksoft font-bold">Komisen belum selesai</p><p id="agent-kpi-pend" class="font-display font-extrabold text-lg text-honeydeep">-</p></div>
+            </div>
+            <p id="agent-kpi-trend" class="text-[11px] text-inksoft mt-3"></p>
+          </div>
+
           <div class="bg-blue-50 border border-blue-100 rounded-2xl p-4 mb-6">
             <p class="text-[10px] font-bold text-blue-600 uppercase mb-1">Link Rujukan Anda</p>
             <div class="flex gap-2">
@@ -4884,8 +4895,35 @@ async function renderAgentView(){
         <td class="p-3">${o.kawasanHandoverStatus && o.kawasanHandoverStatus!=='Diserahkan kepada Pelanggan' ? `<button onclick="window.agentConfirmReceipt('${escapeHtml(o.orderId)}')" class="bg-forest hover:bg-forestdark text-white text-[10px] font-bold px-3 py-2 rounded-lg whitespace-nowrap">Sahkan Diterima</button>` : (o.kawasanHandoverStatus==='Diserahkan kepada Pelanggan' ? `<span class="text-[10px] text-green-600 font-bold">✓ Diterima</span>` : '')}</td>
       </tr>`).join('') : `<tr><td colspan="8" class="p-6 text-center text-inksoft italic">Belum ada tempahan lagi.</td></tr>`;
   }
+  if(agentSessionPass) window.renderAgentKpi(stats.orders);
   icons();
 }
+/* #81 KPI mingguan ejen (data sedia ada: createdAt, total, agentCommission, status). Cache 5 minit. */
+window.computeAgentKpi = function(orders, now){
+  now = now || Date.now();
+  const valid = orders.filter(o=>o.status!=='Dibatalkan' && o.createdAt);
+  const inDays = (o,a,b)=>{ const age=(now-new Date(o.createdAt).getTime())/864e5; return age>=a && age<b; };
+  const sum = (arr,f)=>arr.reduce((s,o)=>s+(+f(o)||0),0);
+  const w7 = valid.filter(o=>inDays(o,0,7)), w14 = valid.filter(o=>inDays(o,7,14)), w30 = valid.filter(o=>inDays(o,0,30));
+  const done = o=>o.status==='Selesai' || o.status==='Dihantar';
+  const all30 = orders.filter(o=>o.createdAt && inDays(o,0,30));
+  return {
+    s7: sum(w7,o=>o.total), s30: sum(w30,o=>o.total), sPrev7: sum(w14,o=>o.total),
+    conv: all30.length ? all30.filter(done).length/all30.length : null,
+    pending: sum(valid.filter(o=>!done(o)),o=>o.agentCommission)
+  };
+};
+window.renderAgentKpi = function(orders){
+  const c = window._agentKpiCache;
+  let k;
+  if(c && Date.now()-c.t < 300000 && c.n===orders.length) k = c.k; else { k = window.computeAgentKpi(orders); window._agentKpiCache = {t:Date.now(), n:orders.length, k}; }
+  const set = (id,v)=>{ const e=document.getElementById(id); if(e) e.innerText=v; };
+  set('agent-kpi-s7', formatRM(k.s7)); set('agent-kpi-s30', formatRM(k.s30));
+  set('agent-kpi-conv', k.conv==null ? '-' : Math.round(k.conv*100)+'%');
+  set('agent-kpi-pend', formatRM(k.pending));
+  const diff = k.s7 - k.sPrev7;
+  set('agent-kpi-trend', k.sPrev7>0 ? ('Berbanding 7 hari sebelumnya: '+(diff>=0?'+':'')+formatRM(diff)) : '');
+};
 window.agentConfirmReceipt = async function(orderId){
   if(!currentAgent || !agentSessionPass){ showToast('Sila log masuk semula','alert-circle'); return; }
   if(!confirm('Sahkan pelanggan telah menerima barang untuk tempahan ini?')) return;
