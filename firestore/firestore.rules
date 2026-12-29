@@ -1,0 +1,172 @@
+// RULES_VERSION: 2026-12-24-r1 (kad #64: berasaskan peranan; CADANGAN, belum dideploy)
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Peranan: custom claim `admin: true` (sedia ada) dan `role` (admin | agent | kawasan | cawangan). Pelanggan = pengguna log masuk tanpa claim peranan (termasuk anonymous).
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && (request.auth.token.admin == true || request.auth.token.role == 'admin'); }
+    function role() { return signedIn() && 'role' in request.auth.token ? request.auth.token.role : 'pelanggan'; }
+    function smallDoc(n) { return request.resource.data.keys().size() <= n; }
+
+    // Agent roster: only the authenticated admin (custom claim) may read it.
+    // No direct client writes — writes only happen via Cloud Functions
+    // (Admin SDK), which always bypasses these rules.
+    match /artifacts/{appId}/public/data/agents/{agentId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // Kawasan accounts: contains password + payout/bank details, so only
+    // the admin custom claim may read it directly. No direct writes —
+    // only via Cloud Functions (Admin SDK).
+    match /artifacts/{appId}/public/data/kawasanAccounts/{kawasanId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // Cawangan accounts: same sensitivity/pattern as kawasanAccounts above.
+    match /artifacts/{appId}/public/data/cawanganAccounts/{cawanganId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // Kawasan-submitted products: public storefront catalog data, safe to
+    // read openly (no auth needed). Writes only via Cloud Functions.
+    match /artifacts/{appId}/public/data/kawasanProducts/{productId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Kedai PASTI's own catalog: public read, admin-only direct write
+    // (product images/prices aren't sensitive, but keep writes server-validated).
+    match /artifacts/{appId}/public/data/products/{productId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Kedai PASTI's own orders: anyone can create one (guest checkout),
+    // but only the admin or the order's own logged-in customer may read it;
+    // only admin may update it (status/payment confirmation).
+    match /artifacts/{appId}/public/data/orders/{orderId} {
+      // BERUBAH (#64): pelanggan hanya cipta tempahan sendiri (customerId == uid), status awal tetap. Tempahan sebenar dicipta oleh submitOrder (Admin SDK).
+      allow create: if signedIn() && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'Baru' && request.resource.data.paymentStatus == 'Belum Disahkan';
+      allow read: if isAdmin() || (signedIn() && resource.data.customerId == request.auth.uid);
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Customer accounts: each customer may read/write only their own
+    // profile document (keyed by their Firebase Auth uid); admin may read
+    // all of them (for marketing/export), per #4.
+    match /artifacts/{appId}/public/data/customers/{customerId} {
+      allow read, write: if request.auth != null && request.auth.uid == customerId;
+      allow read: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Marketing contact log (name/phone/email captured at checkout,
+    // guest or not): admin-only, never publicly readable.
+    match /artifacts/{appId}/public/data/marketingContacts/{contactId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // Site content (CMS: contact info, about us, payment QR, shipping
+    // toggle, etc.): public read, admin-only write.
+    match /artifacts/{appId}/public/data/meta/{docId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // Admin-editable product categories (name/icon/colors): public read
+    // (needed to render the catalog), admin-only write.
+    match /artifacts/{appId}/public/data/categories/{categoryKey} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // EasyParcel OAuth tokens (access/refresh token) and per-seller pickup
+    // addresses: never touched by client code — read/written exclusively by
+    // Cloud Functions via the Admin SDK, which always bypasses these rules.
+    // No client, not even admin, gets direct read/write.
+    match /artifacts/{appId}/public/data/easyParcelAuth/{docId} {
+      allow read, write: if false;
+    }
+
+    // Admin browser push-notification (FCM) tokens: never touched by client
+    // code — written exclusively by adminSaveFcmToken/adminDeleteFcmToken
+    // (Admin SDK) and read only by sendAdminPushNotification server-side.
+    match /artifacts/{appId}/public/data/adminFcmTokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    // Public-safe mirror of the agent roster (code/name/phone/area/branch
+    // only — no password/bank details): public read so the storefront can
+    // fetch it directly without a Cloud Function round-trip. Kept in sync
+    // server-side only (adminSaveAgent/agentSelfRegister/adminDeleteAgent).
+    match /artifacts/{appId}/public/data/agentsPublic/{agentCode} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Live "someone just bought X" storefront notification feed — only ever
+    // initials/area/product name (see submitOrder), never real order data.
+    // Public read so anonymous visitors get the live popup; write only via
+    // submitOrder (Admin SDK) so nobody can spam fake purchase notifications.
+    match /artifacts/{appId}/public/data/publicPurchaseFeed/{feedId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // BAHARU: Audit log, admin boleh tambah dan baca sahaja.
+    match /artifacts/{appId}/public/data/auditLog/{id} {
+      allow create, read: if request.auth != null && request.auth.token.admin == true;
+      allow update, delete: if false;
+    }
+
+    // BAHARU (#45): kupon. Pelanggan boleh GET satu kod (bukan senarai); admin sahaja tulis/senarai.
+    match /artifacts/{appId}/public/data/coupons/{code} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // BAHARU (#62): peristiwa checkout. Sesiapa log masuk boleh cipta dokumen kecil; hanya admin baca. Tiada kemas kini/padam.
+    match /artifacts/{appId}/public/data/events/{id} {
+      allow create: if signedIn() && smallDoc(8) && request.resource.data.name is string && request.resource.data.name.size() <= 30;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // BAHARU (#63): metrik prestasi & ralat klien (sampel 10%).
+    match /artifacts/{appId}/public/data/perf/{id} {
+      allow create: if signedIn() && smallDoc(10) && request.resource.data.build is string;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Everything else under public/data (e.g. legacy Sampul Raya orders):
+    // unchanged, open to any authenticated (including anonymous) user.
+    match /artifacts/{appId}/public/data/{collection}/{docId} {
+      allow read, write: if request.auth != null
+        && collection != 'agents' && collection != 'kawasanAccounts' && collection != 'kawasanProducts'
+        && collection != 'products' && collection != 'orders' && collection != 'customers'
+        && collection != 'marketingContacts' && collection != 'meta' && collection != 'categories'
+        && collection != 'easyParcelAuth' && collection != 'agentsPublic' && collection != 'publicPurchaseFeed'
+        && collection != 'adminFcmTokens' && collection != 'cawanganAccounts'
+        && collection != 'auditLog' && collection != 'coupons' && collection != 'events' && collection != 'perf'; // BAHARU
+    }
+
+    // The sampulraya branch (sibling of public, unrelated to agents): unchanged.
+    match /artifacts/{appId}/sampulraya/{document=**} {
+      allow read, write: if request.auth != null;
+    }
+
+    // BERUBAH: dahulu terbuka kepada sesiapa yang log masuk (termasuk
+    // anonymous) untuk semua koleksi di luar /artifacts, termasuk `mail`
+    // dan `admins`. Kini ditutup. Cloud Functions (Admin SDK) memintas Rules.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
