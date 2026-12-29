@@ -299,6 +299,22 @@
     return res.data;
   };
 
+  // Kad #114: jejak awam (perlukan Cloud Functions trackOrder + jejakSubscribe, lihat backend-patches/46-jejak.js)
+  window.fbTrackOrder = async function(orderId, last4) {
+    const res = await httpsCallable(fbFns, 'trackOrder')({ orderId, last4 });
+    return res.data;
+  };
+  window.fbJejakSubscribe = async function(orderId, last4) {
+    if(!FCM_VAPID_KEY || !(await isMessagingSupported())) throw new Error('Peranti ini tidak menyokong notifikasi');
+    const permission = await Notification.requestPermission();
+    if(permission !== 'granted') throw new Error('Kebenaran notifikasi ditolak');
+    const swReg = await navigator.serviceWorker.ready;
+    const token = await getFcmToken(getMessaging(fbApp), { vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: swReg });
+    if(!token) throw new Error('Gagal dapatkan token');
+    await httpsCallable(fbFns, 'jejakSubscribe')({ orderId, last4, token });
+    return true;
+  };
+
   window.fbLookupOrders = async function(phone) {
     const res = await callLookupOrders({ phone });
     return res.data.orders;
@@ -1342,6 +1358,7 @@
             <div class="flex justify-between"><span class="text-inksoft">Kurier</span><span id="success-courier" class="font-bold">-</span></div>
           </div>
           <div class="flex flex-col gap-3">
+            <a id="success-jejak" href="#" class="bg-white border border-forest text-forest font-bold py-3 rounded-2xl flex items-center justify-center gap-2"><i data-lucide="map-pin" class="w-4 h-4"></i> Jejak Tempahan</a>
             <a id="success-whatsapp" href="#" target="_blank" class="bg-[#25D366] hover:bg-[#1DA851] text-white font-bold py-3 rounded-2xl flex items-center justify-center gap-2"><i data-lucide="message-circle" class="w-4 h-4"></i> Sahkan via WhatsApp</a>
             <button onclick="window.showView('catalog')" class="bg-cream text-ink font-bold py-3 rounded-2xl">Teruskan Membeli-Belah</button>
           </div>
@@ -2614,6 +2631,28 @@
         </div>
         <p id="resit-done" class="hidden bg-leaflight text-forest font-bold text-sm rounded-2xl p-4 text-center">Resit diterima. Terima kasih! Admin akan mengesahkan bayaran anda.</p>
         <p id="resit-err" class="hidden bg-red-50 text-red-700 font-semibold text-sm rounded-2xl p-4 mt-3"></p>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW: JEJAK TEMPAHAN (kad #114) ==================== -->
+    <section id="view-jejak" class="hidden">
+      <div class="max-w-md mx-auto px-4 sm:px-6 pt-8 pb-16">
+        <p class="text-honeydeep text-[11px] font-bold tracking-widest uppercase mb-2">PASTI Sarawak Mart Official</p>
+        <h1 class="font-display font-bold text-2xl text-ink mb-2">Jejak Tempahan</h1>
+        <p class="text-inksoft text-sm mb-4">Masukkan nombor tempahan dan 4 digit terakhir no. telefon anda.</p>
+        <div class="bg-white border border-sand rounded-3xl p-5 shadow-sm space-y-3">
+          <input id="jejak-id" type="text" name="order-id" autocomplete="off" placeholder="No. Tempahan" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+          <input id="jejak-tel" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 digit terakhir no. telefon" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+          <button type="button" onclick="window.doJejak()" class="w-full bg-forest hover:bg-forestdark text-white font-bold py-3 rounded-xl">Jejak</button>
+        </div>
+        <p id="jejak-err" class="hidden bg-red-50 text-red-700 font-semibold text-sm rounded-2xl p-4 mt-4"></p>
+        <div id="jejak-result" class="hidden mt-5 bg-white border border-sand rounded-3xl p-5 shadow-sm">
+          <p class="font-mono font-bold text-forest text-sm mb-3" id="jejak-result-id"></p>
+          <ol id="jejak-timeline" class="space-y-3"></ol>
+          <div id="jejak-track" class="hidden mt-4 pt-3 border-t border-sand text-sm"></div>
+          <button type="button" id="jejak-push-btn" onclick="window.jejakBeritahu()" class="hidden w-full mt-4 bg-leaflight text-forest font-bold text-sm py-2.5 rounded-xl">🔔 Beritahu saya bila status berubah</button>
+          <p id="jejak-push-msg" class="text-[11px] text-inksoft mt-2"></p>
+        </div>
       </div>
     </section>
 
@@ -4151,11 +4190,11 @@ function updateCartBadge(){
 }
 
 /* ================= NAV / VIEW SWITCH ================= */
-const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','senaraiejen','pengurusan','tentang','faq','terma','privasi','semak','kawasanportal','cawanganportal','akaun','resit'];
+const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','senaraiejen','pengurusan','tentang','faq','terma','privasi','semak','kawasanportal','cawanganportal','akaun','resit','jejak'];
 // Views excluded from URL hash routing — kept reachable only via their
 // existing in-app trigger (e.g. the disguised footer click for admin),
 // never via a direct/shareable link or browser history.
-const HIDDEN_FROM_ROUTING = ['admin','resit'];
+const HIDDEN_FROM_ROUTING = ['admin','resit','jejak'];
 window.showView = function(name, pushHistory){
   if(!VIEW_IDS.includes(name)) name = 'home';
   VIEW_IDS.forEach(v=>{
@@ -4569,6 +4608,49 @@ function getCartAllowedShipModes(){
   }
   return { pickup, kurier };
 }
+// ---- Jejak tempahan awam (kad #114) ----
+const JEJAK_STAGES = [['dibayar','Dibayar'],['dibungkus','Dibungkus'],['dihantar','Dihantar'],['diterima','Diterima']];
+window.openJejak = function(id, tel){
+  window.showView('jejak', false);
+  document.getElementById('jejak-id').value = id||''; document.getElementById('jejak-tel').value = tel||'';
+  if(id && tel) window.doJejak();
+};
+window.doJejak = async function(){
+  const id = document.getElementById('jejak-id').value.trim().slice(0,40);
+  const tel = document.getElementById('jejak-tel').value.replace(/\D/g,'').slice(-4);
+  const err = document.getElementById('jejak-err'), box = document.getElementById('jejak-result');
+  err.classList.add('hidden'); box.classList.add('hidden');
+  if(!id || tel.length!==4){ err.textContent='Masukkan no. tempahan dan 4 digit terakhir telefon.'; err.classList.remove('hidden'); return; }
+  if(typeof window.fbTrackOrder!=='function'){ err.textContent='Sistem belum sedia, cuba lagi sebentar.'; err.classList.remove('hidden'); return; }
+  try{
+    const r = await window.fbTrackOrder(id, tel);
+    window._jejak = { id, tel };
+    document.getElementById('jejak-result-id').textContent = r.orderId || id;
+    const stage = r.stage||0; // 0 = menunggu bayaran; 1..4 = peringkat tercapai
+    const cancelled = r.status==='Dibatalkan';
+    document.getElementById('jejak-timeline').innerHTML = cancelled
+      ? '<li class="text-sm font-bold text-red-600">Tempahan dibatalkan</li>'
+      : JEJAK_STAGES.map((st,i)=>{ const done = stage>=i+1, cur = stage===i+1;
+          return `<li class="flex items-center gap-3"><span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${done?'bg-forest text-white':'bg-sand text-inksoft'}">${done?'✓':i+1}</span><span class="text-sm ${cur?'font-bold text-ink':done?'text-ink':'text-inksoft'}">${st[1]}</span></li>`; }).join('');
+    const tr = document.getElementById('jejak-track');
+    if(r.awb){
+      const link = /^https:\/\//.test(r.trackingUrl||'') ? `<a href="${escapeHtml(r.trackingUrl)}" target="_blank" rel="noopener" class="text-forest font-bold underline">Jejak di ${escapeHtml(r.courier||'kurier')}</a>` : '';
+      tr.innerHTML = `<p class="text-inksoft text-xs">${escapeHtml(r.courier||'Kurier')}</p><p class="font-mono font-bold text-ink">${escapeHtml(r.awb)}</p>${link}`;
+      tr.classList.remove('hidden');
+    } else tr.classList.add('hidden');
+    document.getElementById('jejak-push-btn').classList.toggle('hidden', cancelled || stage>=4);
+    document.getElementById('jejak-push-msg').textContent = '';
+    box.classList.remove('hidden');
+  }catch(e){
+    err.textContent = (e && e.code==='functions/not-found') ? 'Tempahan tidak ditemui. Semak no. tempahan dan 4 digit telefon.' : 'Tidak dapat menjejak sekarang. Cuba lagi sebentar.';
+    err.classList.remove('hidden');
+  }
+};
+window.jejakBeritahu = async function(){
+  const m = document.getElementById('jejak-push-msg'); if(!window._jejak) return;
+  try{ await window.fbJejakSubscribe(window._jejak.id, window._jejak.tel); m.textContent='Baik. Anda akan dimaklumkan bila status berubah.'; }
+  catch(e){ m.textContent = 'Tidak dapat aktifkan: ' + (e && e.message || 'ralat'); }
+};
 // ---- Pelanggan tetap: "Ingat saya" + "Guna alamat lepas" (localStorage, hanya dengan persetujuan) ----
 const CO_PROFILE_KEY = 'alhaddad:coProfile:v1';
 const CO_PROFILE_FIELDS = ['co-nama','co-phone','co-email','co-alamat','co-poskod','co-bandar','co-negeri'];
@@ -5056,6 +5138,7 @@ window.submitOrder = async function(){
   ).join('');
   const itemsText = itemsSnapshot.map(it=>`- ${it.qty}x ${it.name}${it.size?' ('+optWord(it)+' '+it.size+')':''} — ${formatRM(it.price*it.qty)}`).join('\n');
   const waMsg = encodeURIComponent(`Assalamualaikum, saya ingin sahkan tempahan ${result.orderId} atas nama ${nama}.\n\nProduk:\n${itemsText}\n\nJumlah: ${formatRM(total)}`);
+  (function(){ const j=document.getElementById('success-jejak'); if(j) j.onclick=function(ev){ ev.preventDefault(); window.openJejak(result.orderId, phone.replace(/\D/g,'').slice(-4)); }; })();
   document.getElementById('success-whatsapp').href = `https://wa.me/${(siteContent.whatsappNumber||'60134636383')}?text=${waMsg}`;
 
   if(result.receiptLink && /^https:\/\//.test(result.receiptLink)){
@@ -7795,6 +7878,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     history.replaceState({}, '', window.location.pathname + window.location.search);
   } else if(initialHash && VIEW_IDS.includes(initialHash)){
     window.showView(initialHash, false);
+  }
+
+  const jejakQ = new URLSearchParams(window.location.search);
+  if(jejakQ.get('jejak')){
+    const jid = (jejakQ.get('id')||'').slice(0,40), jtel = (jejakQ.get('tel')||'').replace(/\D/g,'').slice(-4);
+    history.replaceState({}, '', window.location.pathname);   // buang no. telefon daripada URL
+    window.openJejak(jid, jtel);
   }
 
   const resitQ = new URLSearchParams(window.location.search);
