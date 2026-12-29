@@ -1196,31 +1196,31 @@
                 <div class="grid sm:grid-cols-2 gap-3">
                   <div class="sm:col-span-2">
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Nama Penuh *</label>
-                    <input id="co-nama" type="text" placeholder="Nama Penuh *" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                    <input id="co-nama" type="text" name="name" autocomplete="name" placeholder="Nama Penuh *" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                   </div>
                   <div>
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">No. Telefon *</label>
-                    <input id="co-phone" type="tel" placeholder="No. Telefon *" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                    <input id="co-phone" type="tel" name="tel" autocomplete="tel" inputmode="numeric" placeholder="No. Telefon *" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                   </div>
                   <div>
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Emel</label>
-                    <input id="co-email" type="email" placeholder="Emel" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                    <input id="co-email" type="email" name="email" autocomplete="email" placeholder="Emel" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                   </div>
                   <div class="sm:col-span-2">
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Alamat Penuh *</label>
-                    <textarea id="co-alamat" placeholder="Alamat Penuh *" rows="2" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium"></textarea>
+                    <textarea id="co-alamat" name="street-address" autocomplete="street-address" placeholder="Alamat Penuh *" rows="2" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium"></textarea>
                   </div>
                   <div>
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Poskod *</label>
-                    <input id="co-poskod" type="text" placeholder="Poskod *" oninput="window.autofillStateFromPostcode(this.value)" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                    <input id="co-poskod" type="text" name="postal-code" autocomplete="postal-code" inputmode="numeric" maxlength="5" placeholder="Poskod *" oninput="window.autofillStateFromPostcode(this.value)" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                   </div>
                   <div>
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Bandar *</label>
-                    <input id="co-bandar" type="text" placeholder="Bandar *" oninput="window.suggestKawasanByBandar()" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                    <input id="co-bandar" type="text" name="address-level2" autocomplete="address-level2" placeholder="Bandar *" oninput="window.suggestKawasanByBandar()" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                   </div>
                   <div class="sm:col-span-2">
                     <label class="text-[11px] font-bold text-inksoft mb-1 block">Negeri *</label>
-                  <select id="co-negeri" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+                  <select id="co-negeri" name="address-level1" autocomplete="address-level1" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
                     <option value="">-- Pilih Negeri * --</option>
                   </select>
                   </div>
@@ -1310,6 +1310,10 @@
                   <div id="co-discount-row" class="hidden flex justify-between"><span class="text-inksoft">Diskaun kupon <span id="co-discount-code" class="font-bold"></span></span><span id="co-discount" class="font-bold text-forest">- RM 0.00</span></div>
                   <div id="co-handling-row" class="hidden flex justify-between"><span class="text-inksoft">Kos Pengendalian PASTI Kawasan</span><span id="co-handling-fee" class="font-bold">RM 0.00</span></div>
                   <div class="flex justify-between text-base pt-2 border-t border-sand"><span class="font-bold">Jumlah</span><span id="co-total" class="font-display font-extrabold text-forest text-xl">RM 0.00</span></div>
+                </div>
+                <div class="mt-4 space-y-2">
+                  <button type="button" id="co-reuse-addr" onclick="window.useSavedAddress()" class="hidden text-xs font-bold text-forest hover:underline items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Guna alamat lepas</button>
+                  <label class="flex items-center gap-2 text-[11px] font-bold text-inksoft cursor-pointer"><input id="co-remember" type="checkbox" class="accent-forest"> Ingat saya (simpan nama, telefon &amp; alamat pada peranti ini)</label>
                 </div>
                 <button id="co-submit-btn" onclick="window.submitOrder()" class="w-full mt-4 bg-forest hover:bg-forestdark disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-colors">
                   <i data-lucide="send" class="w-4 h-4"></i> <span>Hantar Tempahan</span>
@@ -4565,6 +4569,39 @@ function getCartAllowedShipModes(){
   }
   return { pickup, kurier };
 }
+// ---- Pelanggan tetap: "Ingat saya" + "Guna alamat lepas" (localStorage, hanya dengan persetujuan) ----
+const CO_PROFILE_KEY = 'alhaddad:coProfile:v1';
+const CO_PROFILE_FIELDS = ['co-nama','co-phone','co-email','co-alamat','co-poskod','co-bandar','co-negeri'];
+window.getSavedProfile = function(){
+  try{ const p = JSON.parse(localStorage.getItem(CO_PROFILE_KEY)||'null'); return (p && p.v===1 && p.f) ? p : null; }catch(e){ return null; }
+};
+window.saveCustomerProfile = function(){
+  try{
+    const cb = document.getElementById('co-remember');
+    if(!cb || !cb.checked){ return; }
+    const f = {}; CO_PROFILE_FIELDS.forEach(id=>{ const el=document.getElementById(id); if(el) f[id]=el.value.trim(); });
+    localStorage.setItem(CO_PROFILE_KEY, JSON.stringify({ v:1, t:Date.now(), f }));
+  }catch(e){}
+};
+window.forgetCustomerProfile = function(){ try{ localStorage.removeItem(CO_PROFILE_KEY); }catch(e){} };
+window.useSavedAddress = function(){
+  const p = window.getSavedProfile(); if(!p){ showToast('Tiada alamat disimpan','alert-circle'); return; }
+  window._restoringDraft = true;
+  CO_PROFILE_FIELDS.forEach(id=>{ const el=document.getElementById(id); if(el && p.f[id]) el.value = p.f[id]; });
+  window._restoringDraft = false;
+  // poskod -> bandar/negeri ikut jadual sedia ada jika masih kosong
+  const pc = (document.getElementById('co-poskod')||{}).value;
+  if(pc && (!document.getElementById('co-bandar').value || !document.getElementById('co-negeri').value)) window.autofillStateFromPostcode(pc);
+  window.saveCheckoutDraft();
+  showToast('Alamat lepas digunakan','check-circle-2');
+};
+window.refreshReuseAddrLink = function(){
+  const link = document.getElementById('co-reuse-addr'), cb = document.getElementById('co-remember');
+  const has = !!window.getSavedProfile();
+  if(link){ link.classList.toggle('hidden', !has); link.classList.toggle('inline-flex', has); }
+  if(cb) cb.checked = has;
+};
+document.addEventListener('change', e=>{ if(e.target && e.target.id==='co-remember' && !e.target.checked) window.forgetCustomerProfile(); });
 // ---- Draf checkout (auto-simpan borang supaya tidak hilang bila app ditutup/dimuat semula) ----
 const CO_DRAFT_KEY = 'alhaddad:coDraft:v1';
 const CO_DRAFT_FIELDS = ['co-nama','co-phone','co-email','co-alamat','co-poskod','co-bandar','co-negeri','co-pay-amount','co-pay-date','co-pay-time'];
@@ -4622,6 +4659,7 @@ function renderCheckoutEnter(){
   document.getElementById('shipping-options').innerHTML = '';
   populateStateSelect();
   renderCheckoutSummary();
+  window.refreshReuseAddrLink();
   document.getElementById('co-agent-selected').classList.add('hidden');
   document.getElementById('co-agent-selected').classList.remove('flex');
   document.getElementById('co-agent-picker-toggle').classList.remove('hidden');
@@ -4665,6 +4703,7 @@ function renderCheckoutEnter(){
 
   window.initCoAccordion();
   window.restoreCheckoutDraft();
+  if(window.getSavedProfile() && !document.getElementById('co-nama').value && !document.getElementById('co-phone').value) window.useSavedAddress();
   const uid = typeof window.fbCustomerCurrentUid==='function' ? window.fbCustomerCurrentUid() : null;
   document.getElementById('co-guest-prompt').classList.toggle('hidden', !!uid);
   document.getElementById('co-account-badge').classList.toggle('hidden', !uid);
@@ -5003,6 +5042,7 @@ window.submitOrder = async function(){
   const handlingFee = window.pickupKawasanCode ? totalQty * 1 : 0;
   const total = +(cart.reduce((s,c)=>s+c.price*c.qty,0) + selectedShipping.price + handlingFee).toFixed(2);
   const itemsSnapshot = cart.map(c=>({ name:c.name, size:c.size||'', sizeLabel:c.sizeLabel||'', qty:c.qty, price:c.price }));
+  window.saveCustomerProfile();
   cart = []; persistCart(); updateCartBadge(); window.clearCheckoutDraft();
 
   document.getElementById('checkout-form-wrap').classList.add('hidden');
