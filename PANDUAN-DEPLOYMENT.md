@@ -165,3 +165,14 @@ disyorkan supaya data tidak hilang dan boleh diskalakan.
 Kadar semasa adalah anggaran demo berdasarkan zon (Sarawak/Sabah/Labuan vs
 Semenanjung) dan berat troli. Ikut Bahagian 2 di atas untuk sambungkan kadar
 sebenar.
+
+## #82 Peraturan Firestore untuk `clientErrors` (belum dideploy)
+Tanpa peraturan ini penulisan ralat klien gagal senyap. Tambah dalam `firestore.rules`:
+```
+match /artifacts/{appId}/public/data/clientErrors/{id} {
+  allow create: if request.auth != null && request.resource.size() < 4000;
+  allow read: if request.auth != null && request.auth.token.admin == true;
+  allow update, delete: if false;
+}
+```
+Dan kecualikan `clientErrors` daripada peraturan umum `public/data/{collection}` (seperti `auditLog`). Alert Telegram pada lonjakan perlu Cloud Function.
