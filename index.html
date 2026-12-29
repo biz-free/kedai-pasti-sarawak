@@ -1504,6 +1504,12 @@
             <button onclick="window.changeAgentPassword()" class="w-full sm:w-auto bg-forest hover:bg-forestdark text-white text-xs font-bold px-5 py-2.5 rounded-xl">Tukar Kata Laluan</button>
           </div>
 
+          <div id="agent-recontact" class="hidden bg-honey/10 border border-honey/30 rounded-2xl p-4 mb-6">
+            <h3 class="font-display font-bold text-ink text-sm mb-1">Sedia Dihubungi Semula</h3>
+            <p class="text-[10px] text-inksoft mb-3">Pelanggan dengan tempahan Selesai lebih 25 hari. Satu ketukan buka WhatsApp dengan mesej siap (pautan rujukan anda); pilih nombor pelanggan sendiri.</p>
+            <div id="agent-recontact-list" class="space-y-2"></div>
+          </div>
+
           <h3 class="font-display font-bold text-ink mb-3">Sejarah Tempahan Saya</h3>
           <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
             <table class="w-full text-left text-xs whitespace-nowrap">
@@ -3290,6 +3296,7 @@ let qvProduct = null, qvQty = 1;
 /* ================= UTIL ================= */
 function formatRM(n){ return 'RM ' + (Number(n)||0).toFixed(2); }
 function formatDate(iso){ try{ const d = (iso && typeof iso.toDate==='function') ? iso.toDate() : new Date(iso); return d.toLocaleDateString('ms-MY',{day:'2-digit',month:'short',year:'numeric'}); }catch(e){ return '-'; } }
+function restockWaLink(p){ return 'https://wa.me/60134636383?text=' + encodeURIComponent('Salam, saya nak dimaklumkan bila stok "' + p.name + '" ada semula. Terima kasih.'); }
 function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function genId(prefix){ return prefix + '-' + Date.now().toString().slice(-6) + Math.floor(Math.random()*90+10); }
 function icons(){ if(window.lucide) lucide.createIcons(); }
@@ -3842,7 +3849,8 @@ function productTileHTML(p){
           <a href="${productShareWhatsappHref(p)}" target="_blank" onclick="event.stopPropagation();" title="Kongsi produk ke WhatsApp" class="shrink-0 bg-[#25D366] hover:bg-[#1DA851] text-white rounded-full w-9 h-9 flex items-center justify-center shadow-sm transition-colors">
             <i data-lucide="message-circle" class="w-4 h-4"></i>
           </a>
-          <button ${p.stock<=0?'disabled':''} onclick="${hasSizes ? `window.openQuickView('${p.id}')` : `window.addToCart('${p.id}',1)`}; event.stopPropagation();" class="shrink-0 ${p.stock<=0?'bg-slate-200 text-slate-400':'bg-forest hover:bg-forestdark text-white'} rounded-full w-9 h-9 flex items-center justify-center shadow-sm transition-colors" title="${hasSizes?('Pilih '+optWord(p)):'Tambah ke Troli'}">
+          ${p.stock<=0 ? `<a href="${restockWaLink(p)}" target="_blank" rel="noopener" onclick="event.stopPropagation();" class="shrink-0 bg-honey text-white rounded-full w-9 h-9 flex items-center justify-center shadow-sm" title="Beritahu saya bila ada stok" aria-label="Beritahu saya bila ada stok"><i data-lucide="bell" class="w-4 h-4"></i></a>` : ''}
+          <button ${p.stock<=0?'disabled hidden':''} onclick="${hasSizes ? `window.openQuickView('${p.id}')` : `window.addToCart('${p.id}',1)`}; event.stopPropagation();" class="shrink-0 ${p.stock<=0?'bg-slate-200 text-slate-400':'bg-forest hover:bg-forestdark text-white'} rounded-full w-9 h-9 flex items-center justify-center shadow-sm transition-colors" title="${hasSizes?('Pilih '+optWord(p)):'Tambah ke Troli'}">
             <i data-lucide="${hasSizes?'ruler':'plus'}" class="w-4 h-4"></i>
           </button>
         </div>
@@ -3991,6 +3999,7 @@ window.openQuickView = function(id){
           <i data-lucide="shopping-bag" class="w-4 h-4"></i> ${qvProduct.stock<=0?'Stok Habis':(hasSizes?('Pilih '+optWord(qvProduct)+' Dahulu'):(qvProduct.preorder?'Tempah (Pre-order)':'Tambah ke Troli'))}
         </button>
       </div>
+      ${qvProduct.stock<=0 ? `<a href="${restockWaLink(qvProduct)}" target="_blank" rel="noopener" class="mt-3 w-full bg-honey hover:bg-honeydeep text-white font-bold py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-colors text-sm"><i data-lucide="bell" class="w-4 h-4"></i> Beritahu saya bila ada stok</a>` : ''}
       <a href="https://wa.me/?text=${waText}" target="_blank" class="mt-3 w-full bg-[#25D366] hover:bg-[#1DA851] text-white font-bold py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-colors text-sm"><i data-lucide="share-2" class="w-4 h-4"></i> Kongsi Produk ke WhatsApp</a>
       ${currentAgent ? `<p class="text-[10px] text-inksoft text-center mt-2">Kod ejen anda (${escapeHtml(currentAgent.code)}) automatik disertakan dalam link ini</p>` : ''}
     </div>`;
@@ -5243,6 +5252,7 @@ async function renderAgentView(){
 
   if(agentSessionPass){
     const myOrders = stats.orders.slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+    renderAgentRecontact(myOrders);
     tbody.innerHTML = myOrders.length ? myOrders.map((o,idx)=>`
       <tr class="border-t border-sand">
         <td class="p-3 text-inksoft">${idx+1}</td>
@@ -5284,6 +5294,18 @@ window.renderAgentKpi = function(orders){
   const diff = k.s7 - k.sPrev7;
   set('agent-kpi-trend', k.sPrev7>0 ? ('Berbanding 7 hari sebelumnya: '+(diff>=0?'+':'')+formatRM(diff)) : '');
 };
+function renderAgentRecontact(orders){
+  const box = document.getElementById('agent-recontact'), list = document.getElementById('agent-recontact-list');
+  if(!box || !list) return;
+  const had = Date.now() - 25*864e5, seen = new Set();
+  const due = orders.filter(o=>{ const k = String(o.customerName||'').trim().toLowerCase(); if(o.status!=='Selesai' || !k || seen.has(k) || new Date(o.createdAt).getTime() > had) return false; seen.add(k); return true; }).slice(0,20);
+  box.classList.toggle('hidden', !due.length);
+  const link = window.location.href.split('?')[0] + '?ref=' + encodeURIComponent(currentAgent.code);
+  list.innerHTML = due.map(o=>{
+    const msg = 'Salam ' + (o.customerName||'') + ', terima kasih kerana pernah membeli daripada kami (' + formatDate(o.createdAt) + '). Kalau nak tambah stok atau cuba produk lain, boleh tempah di sini: ' + link;
+    return `<div class="flex items-center justify-between gap-2 bg-white rounded-xl border border-sand p-2.5"><div class="min-w-0"><p class="text-xs font-bold text-ink truncate">${escapeHtml(o.customerName)}</p><p class="text-[10px] text-inksoft">${escapeHtml(o.orderId)} · ${formatDate(o.createdAt)}</p></div><a href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="shrink-0 bg-[#25D366] text-white text-[10px] font-bold px-3 py-2 rounded-lg">WhatsApp</a></div>`;
+  }).join('');
+}
 window.agentConfirmReceipt = async function(orderId){
   if(!currentAgent || !agentSessionPass){ showToast('Sila log masuk semula','alert-circle'); return; }
   if(!confirm('Sahkan pelanggan telah menerima barang untuk tempahan ini?')) return;
