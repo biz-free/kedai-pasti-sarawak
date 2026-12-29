@@ -2027,9 +2027,20 @@
                 <option value="lewat24">Baru &gt; 24 jam</option>
               </select>
             </div>
+            <div id="admin-bulk-bar" class="hidden flex-wrap items-center gap-2 mb-3 bg-leaflight border border-forest/20 rounded-2xl px-3 py-2 text-xs">
+              <span class="font-bold text-forest"><span id="admin-bulk-count">0</span> dipilih</span>
+              <select id="admin-bulk-status" class="bg-white border border-sand rounded-lg px-2 py-1.5 font-bold">
+                <option value="">Tukar status…</option><option>Baru</option><option>Diproses</option><option>Dihantar</option><option>Selesai</option><option>Dibatalkan</option>
+              </select>
+              <button type="button" onclick="window.bulkApplyStatus()" class="bg-forest text-white font-bold px-3 py-1.5 rounded-lg">Guna</button>
+              <button type="button" onclick="window.bulkBookCourier()" class="bg-honeydeep text-white font-bold px-3 py-1.5 rounded-lg">Tempah kurier</button>
+              <button type="button" onclick="window.bulkExportCsv()" class="bg-white border border-sand text-ink font-bold px-3 py-1.5 rounded-lg">Eksport CSV</button>
+              <button type="button" onclick="window.bulkPrintSlips()" class="bg-white border border-sand text-ink font-bold px-3 py-1.5 rounded-lg">Cetak slip/label</button>
+              <button type="button" onclick="window.bulkClearSel()" class="text-inksoft font-bold px-2">Kosongkan</button>
+            </div>
             <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
               <table class="w-full text-left text-xs whitespace-nowrap">
-                <thead><tr class="bg-cream text-inksoft uppercase text-[10px]"><th class="p-3">No.</th><th class="p-3">ID / Tarikh</th><th class="p-3">Pelanggan</th><th class="p-3">Ejen</th><th class="p-3">Jumlah</th><th class="p-3">Status</th><th class="p-3">Tindakan</th><th class="p-3">Penghantaran Kawasan</th><th class="p-3">Kurier</th><th class="p-3"></th></tr></thead>
+                <thead><tr class="bg-cream text-inksoft uppercase text-[10px]"><th class="p-3"><input type="checkbox" id="admin-order-selall" onchange="window.bulkSelectAll(this.checked)" aria-label="Pilih semua"> No.</th><th class="p-3">ID / Tarikh</th><th class="p-3">Pelanggan</th><th class="p-3">Ejen</th><th class="p-3">Jumlah</th><th class="p-3">Status</th><th class="p-3">Tindakan</th><th class="p-3">Penghantaran Kawasan</th><th class="p-3">Kurier</th><th class="p-3"></th></tr></thead>
                 <tbody id="admin-order-body"></tbody>
               </table>
             </div>
@@ -2267,6 +2278,12 @@
 
           <!-- TAB TETAPAN -->
           <div id="admin-tab-tetapan" class="admin-tab-panel hidden">
+            <div class="bg-white border border-sand rounded-3xl p-5 max-w-xl mb-5">
+              <h3 class="font-display font-bold text-ink mb-1">Templat Mesej WhatsApp</h3>
+              <p class="text-[11px] text-inksoft mb-2">Pemegang tempat: {nama} {id} {jumlah} {pautan_bayaran} {tracking}. Disimpan pada peranti ini.</p>
+              <textarea id="wa-tpl-input" rows="6" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium"></textarea>
+              <div class="flex gap-2 mt-2"><button type="button" onclick="window.saveWaTemplate()" class="bg-forest text-white font-bold text-xs px-3 py-2 rounded-xl">Simpan templat</button><button type="button" onclick="window.resetWaTemplate()" class="bg-leaflight text-forest font-bold text-xs px-3 py-2 rounded-xl">Set semula</button></div>
+            </div>
             <div class="bg-white border border-sand rounded-3xl p-5 max-w-xl mb-5">
               <h3 class="font-display font-bold text-ink mb-1">Keselamatan: Firestore Rules</h3>
               <p id="rules-status" class="text-xs text-inksoft mb-2">Memuatkan status...</p>
@@ -6294,6 +6311,7 @@ window.setAdminTab = function(tab){
   if(tab==='produk') refreshAndRenderAdminProducts();
   if(tab==='kategori') renderAdminCategories();
   if(tab==='tempahan') refreshAndRenderAdminOrders();
+  if(tab==='tetapan' && typeof window.fillWaTemplateInput==='function') window.fillWaTemplateInput();
   if(tab==='ejen') refreshAndRenderAdminAgents();
   if(tab==='kawasanadmin') refreshAndRenderAdminKawasan();
   if(tab==='cawanganadmin') refreshAndRenderAdminCawangan();
@@ -7278,7 +7296,7 @@ function renderAdminOrders(){
   document.getElementById('admin-order-count').innerText = list.length+' tempahan';
   tbody.innerHTML = list.map((o,idx)=>`
     <tr class="border-t border-sand">
-      <td class="p-3 text-inksoft">${idx+1}</td>
+      <td class="p-3 text-inksoft"><input type="checkbox" data-bulk="${escapeHtml(o.orderId)}" ${adminOrderSel.has(o.orderId)?'checked':''} onchange="window.bulkToggle(this.dataset.bulk, this.checked)" aria-label="Pilih ${escapeHtml(o.orderId)}"> ${idx+1}</td>
       <td class="p-3 font-bold text-ink">
         <button onclick="window.openOrderReceipt('${o.orderId}')" class="text-forest hover:underline">${o.orderId}</button><br>
         <span class="text-[10px] text-inksoft font-normal">${formatDate(o.createdAt)}</span>
@@ -7297,13 +7315,101 @@ function renderAdminOrders(){
         <div>${o.paymentStatus==='Disahkan' ? '<span class="text-[10px] text-green-600 font-bold">✓ Disahkan</span>' : `<button onclick="window.confirmOrderPayment('${o.orderId}')" class="bg-forest hover:bg-forestdark text-white text-[10px] font-bold px-3 py-2 rounded-lg">Sahkan Bayaran</button>`}</div>
         ${o.pickupKawasanCode ? `<button onclick="window.forwardOrderToPic('${o.orderId}')" class="bg-leaflight hover:bg-forest hover:text-white text-forest text-[10px] font-bold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="send" class="w-3 h-3"></i> Forward PIC</button>` : ''}
         ${kawasanPayoutCellHTML(o)}
+        <button onclick="window.salinMesejWa('${o.orderId}')" class="bg-white border border-sand text-ink text-[10px] font-bold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="copy" class="w-3 h-3"></i> Salin mesej WhatsApp</button>
       </td>
       <td class="p-3 text-inksoft text-[10px]">${o.pickupKawasanCode ? escapeHtml(o.kawasanHandoverStatus||'-') + (o.busCompany ? `<br>${escapeHtml(o.busCompany)} · ${escapeHtml(o.busConsignmentNo||'-')}` : '') : '<span class="italic">-</span>'}</td>
       <td class="p-3 text-[10px]">${courierBookingCellHTML(o)}</td>
       <td class="p-3"><button onclick="window.deleteOrder('${o.orderId}')" title="Padam Tempahan" class="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button></td>
     </tr>`).join('') || `<tr><td colspan="10" class="p-6 text-center text-inksoft italic">Tiada tempahan.</td></tr>`;
+  window.bulkRefreshBar(list);
   icons();
 }
+// ---- Tindakan pukal & templat mesej (kad #115) ----
+const adminOrderSel = new Set();
+let _adminOrderVisible = [];
+const WA_TPL_KEY = 'alhaddad:waTpl:v1';
+const WA_TPL_DEFAULT = 'Assalamualaikum {nama}, terima kasih atas tempahan {id}.\nJumlah: {jumlah}\nBayaran/QR: {pautan_bayaran}\nNo. tracking: {tracking}\nTerima kasih. - PASTI Sarawak Mart';
+window.getWaTemplate = function(){ try{ return localStorage.getItem(WA_TPL_KEY) || WA_TPL_DEFAULT; }catch(e){ return WA_TPL_DEFAULT; } };
+window.saveWaTemplate = function(){
+  const v = (document.getElementById('wa-tpl-input')||{}).value || '';
+  try{ if(v.trim()) localStorage.setItem(WA_TPL_KEY, v); else localStorage.removeItem(WA_TPL_KEY); }catch(e){}
+  showToast('Templat mesej disimpan','check-circle-2');
+};
+window.resetWaTemplate = function(){ try{ localStorage.removeItem(WA_TPL_KEY); }catch(e){} const el=document.getElementById('wa-tpl-input'); if(el) el.value = WA_TPL_DEFAULT; };
+window.fillWaTemplateInput = function(){ const el=document.getElementById('wa-tpl-input'); if(el && !el.dataset.init){ el.value = window.getWaTemplate(); el.dataset.init='1'; } };
+function orderTrackingText(o){ const sh=o.shipping||{}; return sh.awbNumber || sh.shipmentNumber || sh.trackingUrl || 'belum ada'; }
+window.renderWaMessage = function(o){
+  const vars = { nama:o.customerName||'', id:o.orderId||'', jumlah:formatRM(o.total||0), pautan_bayaran:(window.siteContent && window.siteContent.paymentLink) || (location.origin + location.pathname), tracking:orderTrackingText(o) };
+  return window.getWaTemplate().replace(/\{(\w+)\}/g, (m,k)=> k in vars ? vars[k] : m);
+};
+window.salinMesejWa = async function(orderId){
+  const o = appKPOrders.find(x=>x.orderId===orderId); if(!o) return;
+  const msg = window.renderWaMessage(o);
+  try{ await navigator.clipboard.writeText(msg); showToast('Mesej disalin','check-circle-2'); }
+  catch(e){ window.prompt('Salin mesej ini:', msg); }
+};
+window.bulkRefreshBar = function(list){
+  if(list) _adminOrderVisible = list.map(o=>o.orderId);
+  for(const id of [...adminOrderSel]) if(!appKPOrders.some(o=>o.orderId===id)) adminOrderSel.delete(id);
+  const bar = document.getElementById('admin-bulk-bar'); if(!bar) return;
+  bar.classList.toggle('hidden', adminOrderSel.size===0); bar.classList.toggle('flex', adminOrderSel.size>0);
+  document.getElementById('admin-bulk-count').innerText = adminOrderSel.size;
+  const all = document.getElementById('admin-order-selall');
+  if(all) all.checked = _adminOrderVisible.length>0 && _adminOrderVisible.every(id=>adminOrderSel.has(id));
+};
+window.bulkToggle = function(id, on){ if(on) adminOrderSel.add(id); else adminOrderSel.delete(id); window.bulkRefreshBar(); };
+window.bulkSelectAll = function(on){ _adminOrderVisible.forEach(id=> on ? adminOrderSel.add(id) : adminOrderSel.delete(id)); renderAdminOrders(); };
+window.bulkClearSel = function(){ adminOrderSel.clear(); renderAdminOrders(); };
+function bulkSelected(){ return appKPOrders.filter(o=>adminOrderSel.has(o.orderId)); }
+window.bulkApplyStatus = async function(){
+  const st = document.getElementById('admin-bulk-status').value, sel = bulkSelected();
+  if(!st || !sel.length){ showToast('Pilih status dan tempahan','alert-circle'); return; }
+  if(!confirm(`Tukar status ${sel.length} tempahan kepada "${st}"?`)) return;
+  let ok=0, fail=0;
+  for(const o of sel){ try{ await window.fbAdminUpdateOrderStatus(o.orderId, st); o.status = st; ok++; }catch(e){ fail++; } }
+  renderAdminOrders();
+  showToast(`Status dikemas kini: ${ok} berjaya${fail?`, ${fail} gagal`:''}`, fail?'alert-circle':'check-circle-2');
+};
+window.bulkBookCourier = async function(){
+  const sel = bulkSelected();
+  const ok = sel.filter(o=>!o.pickupKawasanCode && o.paymentStatus==='Disahkan' && !(o.shipping&&o.shipping.booked) && o.courier && o.courier.type!=='biasa' && o.courier.serviceId);
+  if(!ok.length){ showToast('Tiada tempahan layak (perlu bayaran disahkan, kurier EasyParcel, belum dibook)','alert-circle'); return; }
+  if(!confirm(`Book & bayar ${ok.length} penghantaran melalui EasyParcel?\n\nIni menolak kredit SEBENAR wallet EasyParcel dan tidak boleh dibatalkan. ${sel.length-ok.length} tempahan lain dilangkau.`)) return;
+  let good=0, bad=0;
+  for(const o of ok){
+    try{ const res = await window.fbBookEasyParcelShipment(o.orderId);
+      o.shipping = { booked:true, courierName:res.courierName, awbNumber:res.awbNumber, shipmentNumber:res.shipmentNumber, awbUrl:res.awbUrl, trackingUrl:res.trackingUrl }; good++; }
+    catch(e){ console.error('bulk book', o.orderId, e); bad++; }
+  }
+  renderAdminOrders();
+  showToast(`Kurier: ${good} dibook${bad?`, ${bad} gagal`:''}`, bad?'alert-circle':'check-circle-2');
+};
+function csvCell(v){ let t = String(v==null?'':v).replace(/\r?\n/g,' '); if(/^[=+\-@\t]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g,'""') + '"'; }
+window.bulkExportCsv = function(){
+  const sel = bulkSelected(); if(!sel.length) return;
+  const head = ['ID','Nama','Telefon','Alamat','Poskod','Bandar','Negeri','Berat (kg)','Kandungan','Kurier','Jumlah (RM)','AWB'];
+  const rows = sel.map(o=>[ o.orderId, o.customerName, o.phone, o.address, o.postcode, o.city, o.state,
+    (o.items||[]).reduce((s,it)=>s+(Number(it.weight)||0)*(Number(it.qty)||0),0).toFixed(2),
+    (o.items||[]).map(it=>`${it.qty}x ${it.name}`).join('; '), (o.courier&&o.courier.name)||'', Number(o.total||0).toFixed(2), orderTrackingText(o)==='belum ada'?'':orderTrackingText(o) ]);
+  const csv = '﻿' + [head, ...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+  a.download = 'tempahan-kurier-' + new Date().toISOString().slice(0,10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  showToast(`${sel.length} tempahan dieksport`,'check-circle-2');
+};
+window.bulkPrintSlips = function(){
+  const sel = bulkSelected(); if(!sel.length) return;
+  const e = escapeHtml;
+  const slips = sel.map(o=>`<section class="slip"><h2>${e(o.orderId)}</h2>
+    <p class="to">KEPADA:<br><b>${e(o.customerName)}</b><br>${e(o.phone)}<br>${e(o.address)}<br>${e(o.postcode)} ${e(o.city)}, ${e(o.state)}</p>
+    <p>${(o.items||[]).map(it=>`${e(it.qty)}x ${e(it.name)}${it.size?' ('+e(it.size)+')':''}`).join('<br>')}</p>
+    <p>Kurier: ${e((o.courier&&o.courier.name)||'-')} &middot; Jumlah: ${e(formatRM(o.total||0))}${o.shipping&&o.shipping.awbNumber?'<br>AWB: '+e(o.shipping.awbNumber):''}</p></section>`).join('');
+  const w = window.open('', '_blank');
+  if(!w){ showToast('Benarkan pop-up untuk cetak','alert-circle'); return; }
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Slip bungkusan</title><style>body{font-family:Arial,sans-serif;margin:0}.slip{box-sizing:border-box;width:100mm;min-height:140mm;border:1px dashed #333;margin:8px;padding:10px;page-break-after:always;font-size:12px}.slip h2{margin:0 0 6px;font-size:16px}.to{font-size:14px;border:1px solid #333;padding:6px}@media print{.slip{border:1px solid #333;margin:0}}</style>${slips}<script>window.onload=function(){window.print()}<\/script>`);
+  w.document.close();
+};
 window.updateOrderStatus = async function(orderId, status){
   try{
     await window.fbAdminUpdateOrderStatus(orderId, status);
