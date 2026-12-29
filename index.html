@@ -761,7 +761,7 @@
     const out = []; snap.forEach(d => out.push(d.data())); return out;
   };
   // --- Status Rules (#64): admin menandakan versi peraturan (firestore/firestore.rules) sudah dikaji & dideploy. ---
-  window.RULES_VERSION = '2026-12-24-r1';
+  window.RULES_VERSION = '2026-12-29-r2';
   window.fbGetRulesStatus = async function() { const sn = await getDoc(kpDoc('meta', 'rulesStatus')); return sn.exists() ? sn.data() : null; };
   window.fbAdminSetRulesStatus = async function() {
     const u = fbAuth.currentUser; const d = { version: window.RULES_VERSION, at: Date.now(), by: (u && (u.email||u.uid)) || '' };
