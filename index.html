@@ -2251,6 +2251,22 @@
               <div class="h-56 sm:h-64"><canvas id="sales-chart"></canvas></div>
             </div>
 
+            <div class="bg-white border border-sand rounded-3xl p-5 mb-6">
+              <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+                <h3 class="font-display font-bold text-ink flex items-center gap-2"><i data-lucide="gauge" class="w-4 h-4 text-honey"></i> Kelajuan Stok (30 hari)</h3>
+                <div class="flex flex-wrap gap-2">
+                  <button id="vel-low-btn" onclick="window.toggleLowStockFilter()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg border border-sand text-inksoft">Hampir habis</button>
+                  <a id="vel-supplier-btn" href="#" target="_blank" rel="noopener" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-[#25D366] text-white">Hantar ke pembekal</a>
+                  <button onclick="window.exportStockVelocityCsv()" class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-forest text-white">Eksport CSV</button>
+                </div>
+              </div>
+              <div class="overflow-x-auto"><table class="w-full text-left text-xs whitespace-nowrap">
+                <thead><tr class="bg-cream text-inksoft uppercase text-[10px]"><th class="p-3">Produk</th><th class="p-3">Stok</th><th class="p-3">Jualan/hari</th><th class="p-3">Baki hari</th><th class="p-3">Cadangan tambah</th></tr></thead>
+                <tbody id="rep-velocity-body"></tbody>
+              </table></div>
+              <p class="text-[10px] text-inksoft mt-2">Merah = baki kurang 7 hari atau di bawah ambang stok tipis produk. Cadangan tambah = stok untuk 30 hari.</p>
+            </div>
+
             <div class="grid lg:grid-cols-2 gap-6">
               <div class="bg-white border border-sand rounded-3xl p-5">
                 <h3 class="font-display font-bold text-ink mb-4 flex items-center gap-2"><i data-lucide="trophy" class="w-4 h-4 text-honey"></i> Top 10 Produk Terlaris</h3>
@@ -2340,6 +2356,10 @@
               <label class="flex items-center gap-2 bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium cursor-pointer">
                 <input id="cms-easyparcel" type="checkbox" checked class="w-4 h-4"> Beri pembeli pilihan Kurier semasa checkout, selain "Ambil di PASTI Kawasan" (nyahtanda untuk guna "Ambil di PASTI Kawasan" sahaja)
               </label>
+              <div class="grid sm:grid-cols-2 gap-3">
+                <div><label class="block text-xs font-bold text-inksoft mb-1">Anggaran tiba: Sarawak/Sabah/Labuan</label><input id="cms-eta-sarawak" type="text" maxlength="40" placeholder="cth. 2-3 hari bekerja" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium"></div>
+                <div><label class="block text-xs font-bold text-inksoft mb-1">Anggaran tiba: Semenanjung</label><input id="cms-eta-semenanjung" type="text" maxlength="40" placeholder="cth. 3-5 hari bekerja" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium"></div>
+              </div>
             </div>
             <div class="bg-white border border-sand rounded-3xl p-5 max-w-xl space-y-3 mb-5">
               <h3 class="font-display font-bold text-ink mb-1">Sambungan EasyParcel</h3>
@@ -2740,6 +2760,17 @@
 
   </main>
 
+  <!-- #128 BAR LEKAT CHECKOUT -->
+  <div id="cart-sticky-bar" class="hidden fixed inset-x-0 bottom-[68px] lg:bottom-4 z-30 px-3 pointer-events-none">
+    <div class="max-w-xl mx-auto pointer-events-auto flex items-center justify-between gap-3 bg-forest text-white rounded-2xl shadow-lg pl-4 pr-2 py-2">
+      <button onclick="window.showView('cart')" class="text-left leading-tight">
+        <span id="csb-count" class="block text-[11px] font-semibold opacity-90">0 item</span>
+        <span id="csb-total" class="block font-display font-extrabold text-base">RM 0.00</span>
+      </button>
+      <button onclick="window.goToCheckout()" class="bg-honey hover:bg-honeydeep text-ink font-bold text-sm px-6 py-3 rounded-xl min-h-[44px]">Checkout</button>
+    </div>
+  </div>
+
   <!-- BOTTOM NAV (mobile) -->
   <nav class="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-sand lg:hidden">
     <div class="grid grid-cols-4">
@@ -2902,6 +2933,7 @@
             <div>
               <label class="text-[11px] font-bold text-inksoft mb-1 block">Stok</label>
               <input id="pm-stock" type="number" placeholder="Stok" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
+              <input id="pm-minstok" type="number" min="0" placeholder="Stok tipis (amaran bila baki ≤ ini)" class="w-full bg-cream border border-sand rounded-xl px-4 py-3 text-sm font-medium">
             </div>
             <div>
               <label class="text-[11px] font-bold text-inksoft mb-1 block">Komisen Negeri (%)</label>
@@ -3850,6 +3882,7 @@ function productShareWhatsappHref(p){
   return `https://wa.me/?text=${waText}`;
 }
 function optWord(x){ return (x && x.sizeLabel) ? x.sizeLabel : 'Saiz'; }
+function tileQtyInCart(id){ return cart.filter(c=>c.id===id && !c.size).reduce((s,c)=>s+c.qty,0); }
 function productTileHTML(p){
   const cat = CATEGORIES[p.category] || fallbackCategory();
   const hasSizes = Array.isArray(p.sizes) && p.sizes.length > 0;
@@ -3871,9 +3904,10 @@ function productTileHTML(p){
             <i data-lucide="message-circle" class="w-4 h-4"></i>
           </a>
           ${p.stock<=0 ? `<a href="${restockWaLink(p)}" target="_blank" rel="noopener" onclick="event.stopPropagation();" class="shrink-0 bg-honey text-white rounded-full w-9 h-9 flex items-center justify-center shadow-sm" title="Beritahu saya bila ada stok" aria-label="Beritahu saya bila ada stok"><i data-lucide="bell" class="w-4 h-4"></i></a>` : ''}
-          <button ${p.stock<=0?'disabled hidden':''} onclick="${hasSizes ? `window.openQuickView('${p.id}')` : `window.addToCart('${p.id}',1)`}; event.stopPropagation();" class="shrink-0 ${p.stock<=0?'bg-slate-200 text-slate-400':'bg-forest hover:bg-forestdark text-white'} rounded-full w-9 h-9 flex items-center justify-center shadow-sm transition-colors" title="${hasSizes?('Pilih '+optWord(p)):'Tambah ke Troli'}">
+          ${(!hasSizes && p.stock>0 && tileQtyInCart(p.id)>0) ? `<div class="shrink-0 flex items-center gap-1 bg-leaflight rounded-full p-0.5" onclick="event.stopPropagation();"><button onclick="window.tileQty('${p.id}',-1)" aria-label="Kurang" class="w-8 h-8 rounded-full bg-white text-forest flex items-center justify-center shadow-sm"><i data-lucide="minus" class="w-4 h-4"></i></button><span class="text-xs font-black text-forest min-w-[1.1rem] text-center">${tileQtyInCart(p.id)}</span><button onclick="window.tileQty('${p.id}',1)" aria-label="Tambah" class="w-8 h-8 rounded-full bg-forest text-white flex items-center justify-center shadow-sm"><i data-lucide="plus" class="w-4 h-4"></i></button></div>` :
+          `<button ${p.stock<=0?'disabled hidden':''} onclick="${hasSizes ? `window.openQuickView('${p.id}')` : `window.tileQty('${p.id}',1)`}; event.stopPropagation();" class="shrink-0 ${p.stock<=0?'bg-slate-200 text-slate-400':'bg-forest hover:bg-forestdark text-white'} rounded-full w-9 h-9 flex items-center justify-center shadow-sm transition-colors" title="${hasSizes?('Pilih '+optWord(p)):'Tambah ke Troli'}">
             <i data-lucide="${hasSizes?'ruler':'plus'}" class="w-4 h-4"></i>
-          </button>
+          </button>`}
         </div>
       </div>
     </div>
@@ -4154,7 +4188,8 @@ window.addToCart = function(productId, qty, size){
   const addQty = qty||1;
   if(existing){ existing.qty = Math.min(existing.qty+addQty, p.stock); }
   else { cart.push({ id:p.id, name:p.name, price, weight:p.weight, commissionPct:p.commissionPct, kawasanCommissionPct:p.kawasanCommissionPct||0, cawanganCommissionPct:p.cawanganCommissionPct||0, negeriCommissionPct:p.negeriCommissionPct||0, shipPickup:p.shipPickup!==false, shipKurier:p.shipKurier!==false, bekalKawasan:p.pickupKawasan||'', size:size||'', sizeLabel:(hasSizes&&p.sizeLabel)||'', qty:Math.min(addQty,p.stock) }); }
-  persistCart(); updateCartBadge(); showToast(p.name+(size?' ('+size+')':'')+' ditambah ke troli', 'shopping-bag');
+  persistCart(); updateCartBadge(); try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
+  showToast(p.name+(size?' ('+size+')':'')+' ditambah ke troli', 'shopping-bag');
   if(typeof renderCart==='function') renderCart();
 }
 function updateCartBadge(){
@@ -4165,7 +4200,28 @@ function updateCartBadge(){
     el.innerText = count>99?'99+':count;
     if(count>0){ el.classList.remove('hidden'); el.classList.add('flex'); } else { el.classList.add('hidden'); el.classList.remove('flex'); }
   });
+  if(window.updateStickyBar) window.updateStickyBar();
 }
+
+/* ===== #128 tambah pantas & bar lekat ===== */
+window.tileQty = function(id, delta){
+  if(delta>0) window.addToCart(id, 1);
+  else { window.updateCartQty(id, -1, ''); try{ if(navigator.vibrate) navigator.vibrate(15); }catch(e){} }
+  if(typeof renderCatalog==='function') renderCatalog();
+  if(typeof renderHome==='function') renderHome();
+  icons();
+};
+window.updateStickyBar = function(){
+  const bar = document.getElementById('cart-sticky-bar'); if(!bar) return;
+  const count = cart.reduce((s,c)=>s+c.qty,0);
+  const view = window._curView || 'home';
+  const show = count>0 && (view==='home' || view==='catalog');
+  bar.classList.toggle('hidden', !show);
+  if(!show) return;
+  const sub = cart.reduce((s,c)=>s+c.price*c.qty,0);
+  document.getElementById('csb-count').innerText = count + ' item dalam troli';
+  document.getElementById('csb-total').innerText = formatRM(sub);
+};
 
 /* ================= NAV / VIEW SWITCH ================= */
 const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','senaraiejen','pengurusan','tentang','faq','terma','privasi','semak','kawasanportal','cawanganportal','akaun','resit'];
@@ -4175,6 +4231,7 @@ const VIEW_IDS = ['home','catalog','cart','checkout','agent','admin','kawasan','
 const HIDDEN_FROM_ROUTING = ['admin','resit'];
 window.showView = function(name, pushHistory){
   if(!VIEW_IDS.includes(name)) name = 'home';
+  window._curView = name;
   VIEW_IDS.forEach(v=>{
     const sec = document.getElementById('view-'+v);
     if(sec) sec.classList.toggle('hidden', v!==name);
@@ -4196,6 +4253,7 @@ window.showView = function(name, pushHistory){
   if(name==='kawasan' && typeof renderKawasanPublicList==='function') renderKawasanPublicList();
   if(name==='senaraiejen' && typeof renderSenaraiEjen==='function') renderSenaraiEjen();
   if(name==='akaun' && typeof renderAkaunView==='function') renderAkaunView();
+  if(window.updateStickyBar) window.updateStickyBar();
   icons();
 }
 window.addEventListener('popstate', (e)=>{
@@ -4819,26 +4877,43 @@ window.calculateShipping = async function(){
   wrap.innerHTML = `<p class="text-inksoft text-xs italic">Mengira kos penghantaran...</p>`;
 
   let opts = null;
-  if(postcode && typeof window.fbEasyParcelGetQuotations === 'function'){
+  const _ck = 'kp_ship_' + postcode + '_' + state + '_' + weight.toFixed(2) + '_' + Math.round(value);
+  try{ const c = JSON.parse(sessionStorage.getItem(_ck)||'null'); if(c && Date.now()-c.t < 600000 && Array.isArray(c.opts) && c.opts.length) opts = c.opts; }catch(e){}
+  if(!opts && postcode && typeof window.fbEasyParcelGetQuotations === 'function'){
     try{
       const res = await window.fbEasyParcelGetQuotations({ receiverPostcode: postcode, receiverState: state, weightKg: weight, parcelValue: value });
-      if(res.quotations && res.quotations.length) opts = res.quotations;
+      if(res.quotations && res.quotations.length){ opts = res.quotations; try{ sessionStorage.setItem(_ck, JSON.stringify({t:Date.now(), opts})); }catch(e){} }
     }catch(e){
       console.error('easyParcelGetQuotations failed, using static rate table:', e);
     }
   }
   if(!opts) opts = calculateShippingOptions(state, weight);
   opts = opts.map(o=>({ ...o, type:'kurier' }));
+  // #129: tandakan 'Disyorkan' (paling murah; seri -> paling laju) & anggaran tiba ikut kawasan
+  const _etaDays = (e)=>{ const m = String(e||'').match(/(\d+)/); return m ? +m[1] : 99; };
+  let _best = 0;
+  opts.forEach((o,i)=>{ const b = opts[_best]; if(o.price < b.price || (o.price===b.price && _etaDays(o.eta) < _etaDays(b.eta))) _best = i; });
+  opts.forEach((o,i)=>{ o.recommended = (i===_best); });
+  const _eastZone = EAST_MY.includes(state);
+  const _admEta = _eastZone ? (siteContent.etaSarawak||'') : (siteContent.etaSemenanjung||'');
+  const _zoneEta = _admEta || (_eastZone ? '2-3 hari bekerja' : '3-5 hari bekerja');
+  opts.forEach(o=>{ o.etaShow = _admEta || o.eta || _zoneEta; });
 
   window._shipOpts = opts;
-  selectedShipping = opts[0];
-  wrap.innerHTML = opts.map((o,i)=>`
-    <label onclick="window.selectShipping(${i})" class="flex items-center justify-between gap-3 border-2 ${i===0?'border-forest bg-leaflight':'border-sand'} rounded-xl px-4 py-3 cursor-pointer transition-colors">
+  selectedShipping = opts[_best];
+  // pilihan 'Ambil sendiri' (kos RM0) di atas jika ada PASTI Kawasan
+  let _pickupBtn = '';
+  try{
+    if(!(window._kawasanListCache||[]).length && typeof populatePickupKawasan==='function') await populatePickupKawasan();
+    if((window._kawasanListCache||[]).length) _pickupBtn = `<button type="button" onclick="window.setShipMode('pickup')" class="w-full flex items-center justify-between gap-3 border-2 border-dashed border-forest/40 bg-white rounded-xl px-4 py-3 text-left"><span><span class="block font-bold text-sm text-forest">Ambil sendiri di PASTI Kawasan</span><span class="block text-[11px] text-inksoft">Tiada kos kurier · pilih kawasan terdekat</span></span><span class="font-display font-bold text-forest text-sm">RM 0.00</span></button>`;
+  }catch(e){}
+  wrap.innerHTML = _pickupBtn + opts.map((o,i)=>`
+    <label onclick="window.selectShipping(${i})" class="flex items-center justify-between gap-3 border-2 ${i===_best?'border-forest bg-leaflight':'border-sand'} rounded-xl px-4 py-3 cursor-pointer transition-colors">
       <div class="flex items-center gap-3">
-        <input type="radio" name="ship-opt" ${i===0?'checked':''} class="accent-[#0B5D3B] w-4 h-4">
+        <input type="radio" name="ship-opt" ${i===_best?'checked':''} class="accent-[#0B5D3B] w-4 h-4">
         <div>
-          <p class="font-bold text-sm text-ink">${escapeHtml(o.courier)}</p>
-          <p class="text-[11px] text-inksoft">${escapeHtml(o.eta)} · ${weight.toFixed(2)} kg</p>
+          <p class="font-bold text-sm text-ink">${escapeHtml(o.courier)}${o.recommended?' <span class="ml-1 align-middle text-[9px] font-black bg-honey text-ink rounded-full px-2 py-0.5">Disyorkan</span>':''}</p>
+          <p class="text-[11px] text-inksoft">Anggaran tiba: ${escapeHtml(o.etaShow)} · ${weight.toFixed(2)} kg</p>
         </div>
       </div>
       <p class="font-display font-bold text-forest text-sm">${formatRM(o.price)}</p>
@@ -6371,6 +6446,8 @@ function loadSiteContentAdminForm(){
   document.getElementById('cms-qr').value = siteContent.paymentQrUrl || '';
   setUploadStatusDisplay('cms-qr', siteContent.paymentQrUrl);
   document.getElementById('cms-easyparcel').checked = siteContent.easyParcelEnabled !== false;
+  document.getElementById('cms-eta-sarawak').value = siteContent.etaSarawak || '';
+  document.getElementById('cms-eta-semenanjung').value = siteContent.etaSemenanjung || '';
   const senderStateSel = document.getElementById('ep-sender-state');
   if(senderStateSel && !senderStateSel.options.length){
     senderStateSel.innerHTML = '<option value="">Pilih Negeri</option>' + STATES.map(s=>`<option value="${s}">${s}</option>`).join('');
@@ -6392,6 +6469,8 @@ window.saveSiteContentAdmin = async function(){
     aboutUsText: document.getElementById('cms-about').value.trim(),
     paymentQrUrl: document.getElementById('cms-qr').value.trim(),
     easyParcelEnabled: document.getElementById('cms-easyparcel').checked,
+    etaSarawak: document.getElementById('cms-eta-sarawak').value.trim(),
+    etaSemenanjung: document.getElementById('cms-eta-semenanjung').value.trim(),
     senderName: document.getElementById('ep-sender-name').value.trim(),
     senderPhone: document.getElementById('ep-sender-phone').value.trim(),
     senderAddress: document.getElementById('ep-sender-address').value.trim(),
@@ -6936,6 +7015,7 @@ window.openProductModal = function(id){
   document.getElementById('pm-modal').value = editing ? (editing.modal||'') : '';
   document.getElementById('pm-weight').value = editing ? editing.weight : '';
   document.getElementById('pm-stock').value = editing ? editing.stock : '';
+  { const _m = document.getElementById('pm-minstok'); if(_m) _m.value = (editing && editing.minStok!=null) ? editing.minStok : ''; }
   document.getElementById('pm-comm').value = editing && editing.commissionPct != null ? editing.commissionPct : 5;
   document.getElementById('pm-comm-kawasan').value = editing && editing.kawasanCommissionPct != null ? editing.kawasanCommissionPct : 2;
   document.getElementById('pm-comm-cawangan').value = editing && editing.cawanganCommissionPct != null ? editing.cawanganCommissionPct : 2;
@@ -7097,6 +7177,7 @@ window.saveProduct = async function(){
   const modal = parseFloat(document.getElementById('pm-modal').value) || 0;
   const weight = parseFloat(document.getElementById('pm-weight').value);
   const stock = parseInt(document.getElementById('pm-stock').value);
+  const minStok = Math.max(0, parseInt((document.getElementById('pm-minstok')||{}).value) || 0);
   const commissionPct = parseFloat(document.getElementById('pm-comm').value);
   const kawasanCommissionPct = parseFloat(document.getElementById('pm-comm-kawasan').value) || 0;
   const negeriCommissionPct = parseFloat(document.getElementById('pm-comm-negeri').value) || 0;
@@ -7136,7 +7217,7 @@ window.saveProduct = async function(){
     showToast('Sila lengkapkan semua medan dengan betul','alert-circle'); return;
   }
   if(!id && !images.length){ showToast('Sila upload sekurang-kurangnya 1 gambar produk','alert-circle'); return; }
-  const product = { id:id||undefined, name, price:effectivePrice, modal,weight,stock,commissionPct,kawasanCommissionPct,cawanganCommissionPct,negeriCommissionPct,shipPickup,shipKurier,jualan,category,desc,sellerName,popular,active,preorder,preorderEta,sizes,sizeLabel,images, createdAt:new Date().toISOString() };
+  const product = { id:id||undefined, name, price:effectivePrice, modal,weight,stock,minStok,commissionPct,kawasanCommissionPct,cawanganCommissionPct,negeriCommissionPct,shipPickup,shipKurier,jualan,category,desc,sellerName,popular,active,preorder,preorderEta,sizes,sizeLabel,images, createdAt:new Date().toISOString() };
   try{
     await window.fbAdminSaveProduct(product);
     await refreshOwnProducts();
@@ -7701,7 +7782,54 @@ function renderReports(){
   renderTopProducts();
   renderAgentRanking();
   renderReportOrderTable();
+  renderStockVelocity();
 }
+
+/* ===== #130 kelajuan stok ===== */
+let velLowOnly = false;
+function stockVelocityRows(){
+  const since = Date.now() - 30*86400000;
+  const sold = {};
+  ordersExcCancelled().forEach(o=>{
+    if(!o.createdAt || new Date(o.createdAt).getTime() < since) return;
+    (o.items||[]).forEach(it=>{ const k = it.productId||it.id; if(k) sold[k] = (sold[k]||0) + (+it.qty||0); });
+  });
+  return appProducts.filter(p=>p.active!==false).map(p=>{
+    const avg = (sold[p.id]||0)/30;
+    const days = avg>0 ? p.stock/avg : Infinity;
+    const low = (avg>0 && days<7) || (p.minStok>0 && p.stock<=p.minStok);
+    const suggest = avg>0 ? Math.max(0, Math.ceil(avg*30) - p.stock) : 0;
+    return { p, avg, days, low, suggest };
+  }).sort((a,b)=> (b.low-a.low) || (a.days-b.days));
+}
+window.toggleLowStockFilter = function(){
+  velLowOnly = !velLowOnly;
+  const b = document.getElementById('vel-low-btn');
+  if(b){ b.classList.toggle('bg-red-500', velLowOnly); b.classList.toggle('text-white', velLowOnly); b.classList.toggle('text-inksoft', !velLowOnly); }
+  renderStockVelocity();
+};
+function renderStockVelocity(){
+  const body = document.getElementById('rep-velocity-body'); if(!body) return;
+  const rows = stockVelocityRows();
+  const shown = velLowOnly ? rows.filter(r=>r.low) : rows;
+  body.innerHTML = shown.length ? shown.map(r=>`<tr class="border-t border-sand ${r.low?'bg-red-50':''}"><td class="p-3 font-bold text-ink">${escapeHtml(r.p.name)}</td><td class="p-3">${r.p.stock}</td><td class="p-3">${r.avg>0?r.avg.toFixed(2):'—'}</td><td class="p-3 font-bold ${r.low?'text-red-600':'text-forest'}">${isFinite(r.days)?Math.floor(r.days)+' hari':'Tiada jualan'}</td><td class="p-3">${r.suggest>0?r.suggest:'—'}</td></tr>`).join('') : `<tr><td colspan="5" class="p-4 text-center text-inksoft italic">${velLowOnly?'Tiada produk hampir habis.':'Tiada data.'}</td></tr>`;
+  const need = rows.filter(r=>r.low && r.suggest>0);
+  const btn = document.getElementById('vel-supplier-btn');
+  if(btn){
+    if(need.length){
+      const msg = 'Salam, saya nak tambah stok PASTI Sarawak Mart:\n' + need.map(r=>'- '+r.p.name+': '+r.suggest+' unit').join('\n') + '\nTerima kasih.';
+      btn.href = 'https://wa.me/?text=' + encodeURIComponent(msg); btn.classList.remove('opacity-40','pointer-events-none');
+    } else { btn.href = '#'; btn.classList.add('opacity-40','pointer-events-none'); }
+  }
+}
+window.exportStockVelocityCsv = function(){
+  const rows = stockVelocityRows();
+  const head = ['Produk','Stok','Jualan sehari (30 hari)','Baki hari','Stok tipis','Cadangan tambah'];
+  const lines = rows.map(r=>[r.p.name, r.p.stock, r.avg.toFixed(2), isFinite(r.days)?Math.floor(r.days):'', r.low?'Ya':'Tidak', r.suggest]);
+  const csv = '\ufeff' + [head, ...lines].map(r=>r.map(csvCell).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download = 'kelajuan-stok-' + new Date().toISOString().slice(0,10) + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+};
 
 function renderSalesChart(){
   const canvas = document.getElementById('sales-chart');
