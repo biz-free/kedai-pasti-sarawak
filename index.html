@@ -1509,8 +1509,20 @@
           </div>
 
           <div id="agent-recontact" class="hidden bg-honey/10 border border-honey/30 rounded-2xl p-4 mb-6">
-            <h3 class="font-display font-bold text-ink text-sm mb-1">Sedia Dihubungi Semula</h3>
-            <p class="text-[10px] text-inksoft mb-3">Pelanggan dengan tempahan Selesai lebih 25 hari. Satu ketukan buka WhatsApp dengan mesej siap (pautan rujukan anda); pilih nombor pelanggan sendiri.</p>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <h3 class="font-display font-bold text-ink text-sm">Pelanggan Tetap (RFM)</h3>
+              <button id="agent-rfm-top5" onclick="window.agentContactTop5()" class="shrink-0 bg-forest hover:bg-forestdark text-white text-[11px] font-bold px-3 py-2 rounded-lg">Hubungi 5 Teratas Hari Ini</button>
+            </div>
+            <p class="text-[10px] text-inksoft mb-2">Skor Recency/Frequency/Monetary (RFM) pelanggan anda. Satu ketukan buka WhatsApp dengan mesej siap ikut label (pautan rujukan anda).</p>
+            <div id="agent-rfm-filters" class="flex flex-wrap gap-1.5 mb-2"></div>
+            <div class="flex items-center gap-2 mb-3">
+              <label for="agent-rfm-sort" class="text-[10px] text-inksoft font-bold shrink-0">Susun:</label>
+              <select id="agent-rfm-sort" onchange="window.agentRfmSetSort(this.value)" class="bg-cream border border-sand rounded-lg px-2 py-1.5 text-[11px] text-ink">
+                <option value="value">Nilai (RM)</option>
+                <option value="recent">Paling Aktif</option>
+                <option value="freq">Paling Kerap</option>
+              </select>
+            </div>
             <div id="agent-recontact-list" class="space-y-2"></div>
           </div>
 
@@ -5426,18 +5438,136 @@ window.renderAgentKpi = function(orders){
   const diff = k.s7 - k.sPrev7;
   set('agent-kpi-trend', k.sPrev7>0 ? ('Berbanding 7 hari sebelumnya: '+(diff>=0?'+':'')+formatRM(diff)) : '');
 };
+/* #143 Skor & ranking pelanggan tetap (RFM) untuk ejen.
+   Recency = hari sejak tempahan terakhir; Frequency = bilangan tempahan;
+   Monetary = jumlah hasil (orderRevenue). Dikumpul ikut nombor telefon
+   ternormal (normalizePhoneClient); jika agentOrderStats belum menghantar
+   `phone` (lihat backend-patches/46-agent-phone.js), jatuh kepada nama
+   pelanggan supaya senarai tetap berfungsi hari ini. */
+const RFM_LABEL_META = {
+  'VIP':      { cls:'bg-honeydeep text-white',    order:0 },
+  'Setia':    { cls:'bg-forest text-white',       order:1 },
+  'Berisiko': { cls:'bg-amber-100 text-amber-700', order:2 },
+  'Baru':     { cls:'bg-blue-50 text-blue-600',   order:3 },
+};
+let agentRfmFilter = 'Semua';   // 'Semua' | 'VIP' | 'Setia' | 'Berisiko' | 'Baru'
+let agentRfmSort = 'value';     // 'value' | 'recent' | 'freq'
+
+function rfmLabelFor(c){
+  // Keutamaan pertama yang padan:
+  if(c.freq === 1 && c.recencyDays <= 14) return 'Baru';
+  if(c.recencyDays > 30) return 'Berisiko';
+  if(c.freq >= 3) return 'VIP';
+  if(c.freq >= 2) return 'Setia';
+  return 'Baru';
+}
+
+function computeAgentRfm(orders){
+  const now = Date.now();
+  const byKey = {};
+  (orders||[]).forEach(o=>{
+    if(o.status === 'Dibatalkan' || !o.createdAt) return;
+    const phone = normalizePhoneClient(o.phone);
+    const key = phone || ('nama:' + String(o.customerName||'').trim().toLowerCase());
+    if(!key || key === 'nama:') return;
+    const t = new Date(o.createdAt).getTime();
+    if(isNaN(t)) return;
+    const rev = +orderRevenue(o) || 0;
+    if(!byKey[key]) byKey[key] = { key, phone, name:'', last:0, freq:0, monetary:0 };
+    const c = byKey[key];
+    c.freq += 1;
+    c.monetary += rev;
+    if(t > c.last){ c.last = t; if(o.customerName) c.name = o.customerName; }
+  });
+  return Object.values(byKey).map(c=>{
+    c.recencyDays = (now - c.last)/864e5;
+    c.monetary = Math.round(c.monetary*100)/100;
+    c.label = rfmLabelFor(c);
+    return c;
+  });
+}
+
+function rfmSort(list, mode){
+  if(mode === 'recent') list.sort((a,b)=>a.recencyDays-b.recencyDays || b.monetary-a.monetary);
+  else if(mode === 'freq') list.sort((a,b)=>b.freq-a.freq || b.monetary-a.monetary);
+  else list.sort((a,b)=>b.monetary-a.monetary || b.freq-a.freq || a.recencyDays-b.recencyDays);
+  return list;
+}
+
+function rfmWaTemplate(label, c, link){
+  const nama = c.name || 'tuan/puan';
+  if(label === 'VIP') return `Salam ${nama}, terima kasih atas sokongan anda selama ini (${c.freq} tempahan, RM${c.monetary.toFixed(0)}). Anda pelanggan istimewa kami dan kami sangat hargai anda. Kalau nak tambah stok, ini pautan anda: ${link}`;
+  if(label === 'Setia') return `Salam ${nama}, terima kasih kerana setia bersama kami. Ada produk baharu yang mungkin anda suka: ${link}`;
+  if(label === 'Berisiko') return `Salam ${nama}, lama tidak berhubung! Kami rindu anda. Ada tawaran istimewa menanti anda — jom tengok: ${link}`;
+  return `Salam ${nama}, terima kasih atas tempahan pertama anda bersama kami. Ada apa-apa yang kami boleh bantu? Jangan segan: ${link}`;
+}
+
+function rfmWaHref(c, link){
+  const msg = rfmWaTemplate(c.label, c, link);
+  return c.phone
+    ? `https://wa.me/${encodeURIComponent(c.phone)}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
 function renderAgentRecontact(orders){
   const box = document.getElementById('agent-recontact'), list = document.getElementById('agent-recontact-list');
   if(!box || !list) return;
-  const had = Date.now() - 25*864e5, seen = new Set();
-  const due = orders.filter(o=>{ const k = String(o.customerName||'').trim().toLowerCase(); if(o.status!=='Selesai' || !k || seen.has(k) || new Date(o.createdAt).getTime() > had) return false; seen.add(k); return true; }).slice(0,20);
-  box.classList.toggle('hidden', !due.length);
+  window._agentRfmOrders = orders || [];
+  const customers = computeAgentRfm(orders);
+  box.classList.toggle('hidden', !customers.length);
+
+  const filtersEl = document.getElementById('agent-rfm-filters');
+  if(filtersEl){
+    const counts = { 'Semua': customers.length, 'VIP':0, 'Setia':0, 'Berisiko':0, 'Baru':0 };
+    customers.forEach(c=>{ counts[c.label] = (counts[c.label]||0)+1; });
+    filtersEl.innerHTML = ['Semua','VIP','Setia','Berisiko','Baru'].map(lb=>{
+      const active = agentRfmFilter === lb;
+      return `<button onclick="window.agentRfmSetFilter('${lb}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold border ${active?'bg-forest text-white border-forest':'bg-white text-inksoft border-sand hover:border-forest'}">${lb}${counts[lb]?' · '+counts[lb]:''}</button>`;
+    }).join('');
+  }
+
+  const filtered = agentRfmFilter === 'Semua' ? customers.slice() : customers.filter(c=>c.label===agentRfmFilter);
+  rfmSort(filtered, agentRfmSort);
   const link = window.location.href.split('?')[0] + '?ref=' + encodeURIComponent(currentAgent.code);
-  list.innerHTML = due.map(o=>{
-    const msg = 'Salam ' + (o.customerName||'') + ', terima kasih kerana pernah membeli daripada kami (' + formatDate(o.createdAt) + '). Kalau nak tambah stok atau cuba produk lain, boleh tempah di sini: ' + link;
-    return `<div class="flex items-center justify-between gap-2 bg-white rounded-xl border border-sand p-2.5"><div class="min-w-0"><p class="text-xs font-bold text-ink truncate">${escapeHtml(o.customerName)}</p><p class="text-[10px] text-inksoft">${escapeHtml(o.orderId)} · ${formatDate(o.createdAt)}</p></div><a href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="shrink-0 bg-[#25D366] text-white text-[10px] font-bold px-3 py-2 rounded-lg">WhatsApp</a></div>`;
-  }).join('');
+  list.innerHTML = filtered.length ? filtered.map((c,i)=>{
+    const meta = RFM_LABEL_META[c.label];
+    const when = c.recencyDays < 1 ? 'hari ini' : (c.recencyDays < 2 ? 'semalam' : Math.round(c.recencyDays)+' hari lepas');
+    return `<div class="flex items-center justify-between gap-2 bg-white rounded-xl border border-sand p-2.5">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[9px] font-black text-inksoft/60">${i+1}</span>
+          <p class="text-xs font-bold text-ink truncate">${escapeHtml(c.name || c.phone || '')}</p>
+          <span class="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${meta.cls}">${c.label}</span>
+        </div>
+        <p class="text-[10px] text-inksoft mt-0.5">${c.freq} tempahan · ${formatRM(c.monetary)} · ${when}</p>
+      </div>
+      <a href="${rfmWaHref(c, link)}" target="_blank" rel="noopener" class="shrink-0 bg-[#25D366] text-white text-[10px] font-bold px-3 py-2 rounded-lg">WhatsApp</a>
+    </div>`;
+  }).join('') : `<p class="text-xs text-inksoft italic">Tiada pelanggan dalam label ini.</p>`;
 }
+
+window.agentRfmSetFilter = function(lb){
+  agentRfmFilter = lb;
+  renderAgentRecontact(window._agentRfmOrders);
+};
+window.agentRfmSetSort = function(mode){
+  agentRfmSort = mode;
+  renderAgentRecontact(window._agentRfmOrders);
+};
+window.agentContactTop5 = function(){
+  const customers = rfmSort(computeAgentRfm(window._agentRfmOrders), agentRfmSort)
+    .filter(c=>agentRfmFilter==='Semua' || c.label===agentRfmFilter);
+  const top = customers.slice(0,5);
+  if(!top.length){ showToast('Tiada pelanggan dalam senarai','alert-circle'); return; }
+  const link = window.location.href.split('?')[0] + '?ref=' + encodeURIComponent(currentAgent.code);
+  // Buka tab pertama secara terus (dalam klik), selebihnya secara berurutan —
+  // penyekat popup mungkin menahan tab ke-2 dan seterusnya.
+  top.forEach((c,i)=>{
+    if(i === 0) window.open(rfmWaHref(c, link), '_blank');
+    else setTimeout(()=>{ window.open(rfmWaHref(c, link), '_blank'); }, i*700);
+  });
+  showToast('Membuka WhatsApp untuk '+top.length+' pelanggan teratas','check-circle-2');
+};
 window.agentConfirmReceipt = async function(orderId){
   if(!currentAgent || !agentSessionPass){ showToast('Sila log masuk semula','alert-circle'); return; }
   if(!confirm('Sahkan pelanggan telah menerima barang untuk tempahan ini?')) return;
