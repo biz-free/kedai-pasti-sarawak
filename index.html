@@ -3572,6 +3572,12 @@ function normalizePhoneClient(raw){
   if(p.startsWith('+')) p = p.slice(1);
   return p;
 }
+// #160: semakan format emel/telefon ringan (pengesahan penuh via OTP perlu Cloud Function baharu — lihat baki)
+window.isValidEmail = function(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v||'').trim()); };
+window.isValidPhoneClient = function(raw){
+  const digits = String(raw||'').replace(/\D/g,'');
+  return digits.length>=9 && digits.length<=13;
+};
 
 /* ================= HADIHUDA CHAT ================= */
 const HADIHUDA_TOPICS = [
@@ -5013,6 +5019,7 @@ window.validateCheckoutInline = function(){
   const checks = [
     ['co-nama', !v('co-nama'), 'Sila isi nama penuh', 'co-sec-alamat'],
     ['co-phone', !v('co-phone') ? true : (pd.length<9||pd.length>13), !v('co-phone')?'Sila isi nombor telefon':'Format nombor telefon tidak sah', 'co-sec-alamat'],
+    ['co-email', !!v('co-email') && !window.isValidEmail(v('co-email')), 'Format emel tidak sah', 'co-sec-alamat'],
     ['co-alamat', !v('co-alamat'), 'Sila isi alamat', 'co-sec-alamat'],
     ['co-poskod', !v('co-poskod'), 'Sila isi poskod', 'co-sec-alamat'],
     ['co-bandar', !v('co-bandar'), 'Sila isi bandar', 'co-sec-alamat'],
