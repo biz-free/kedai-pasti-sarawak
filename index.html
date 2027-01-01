@@ -4414,7 +4414,9 @@ window.reorderFromOrder = function(i){
   const r = window.addItemsToCartSafe(o.items);
   if(!r.added){ showToast('Item tempahan ini tidak lagi tersedia','alert-circle'); return; }
   if(r.skipped) showToast(r.skipped+' item tidak tersedia & dilangkau','alert-circle');
-  window.showView('cart');
+  // #158: terus ke checkout (alamat lepas dipraisi oleh renderCheckoutEnter — guna logik 'Guna alamat lepas'/profil akaun)
+  window.showView('checkout');
+  setTimeout(()=>{ if(window.getSavedProfile && window.getSavedProfile() && !(document.getElementById('co-nama')||{}).value && !(document.getElementById('co-phone')||{}).value) window.useSavedAddress(); }, 80);
 };
 window.refreshRestoreBtn = async function(){
   const btn = document.getElementById('cart-restore-btn'); if(!btn) return;
@@ -5135,6 +5137,17 @@ window.submitOrder = async function(){
   const total = +(cart.reduce((s,c)=>s+c.price*c.qty,0) + selectedShipping.price + handlingFee).toFixed(2);
   const itemsSnapshot = cart.map(c=>({ name:c.name, size:c.size||'', sizeLabel:c.sizeLabel||'', qty:c.qty, price:c.price }));
   window.saveCustomerProfile();
+  // #158: simpan ringkasan tempahan lepas dalam dokumen pelanggan (supaya 'Beli Semula' tak perlu baca koleksi penuh)
+  try{
+    if(typeof window.fbCustomerCurrentUid==='function' && window.fbCustomerCurrentUid() && typeof window.fbCustomerSaveProfile==='function'){
+      const summaryItems = cart.map(c=>({ productId:c.id, name:c.name, size:c.size||'', sizeLabel:c.sizeLabel||'', qty:c.qty, price:c.price }));
+      const summary = { orderId: result.orderId, createdAt: Date.now(), total, status: (result.status||'Baru'), items: summaryItems, address: alamat, city: bandar, state, postcode: poskod, phone, courier: selectedShipping.courier };
+      window.fbCustomerGetProfile().then(prof=>{
+        const arr = Array.isArray(prof.orderSummaries) ? prof.orderSummaries : [];
+        return window.fbCustomerSaveProfile({ orderSummaries: [summary].concat(arr).slice(0,20) });
+      }).catch(()=>{});
+    }
+  }catch(e){}
   cart = []; persistCart(); updateCartBadge(); window.clearCheckoutDraft();
 
   document.getElementById('checkout-form-wrap').classList.add('hidden');
@@ -5589,7 +5602,14 @@ async function renderAkaunView(){
   ordersEl.innerHTML = `<p class="text-inksoft text-sm italic text-center py-6">Memuatkan...</p>`;
   try{
     const toMillis = v => (v && typeof v.toDate==='function') ? v.toDate().getTime() : new Date(v||0).getTime();
-    const orders = (await window.fbCustomerGetOrders()).sort((a,b)=>toMillis(b.createdAt)-toMillis(a.createdAt));
+    // #158: guna ringkasan tersimpan dalam profil (jika ada) — elak baca koleksi penuh; sebaliknya baca koleksi penuh
+    let orders = [];
+    const prof = await window.fbCustomerGetProfile().catch(()=>null);
+    if(prof && Array.isArray(prof.orderSummaries) && prof.orderSummaries.length){
+      orders = prof.orderSummaries.slice().sort((a,b)=>toMillis(b.createdAt)-toMillis(a.createdAt));
+    } else {
+      orders = (await window.fbCustomerGetOrders()).sort((a,b)=>toMillis(b.createdAt)-toMillis(a.createdAt));
+    }
     window._akaunOrders = orders;
     ordersEl.innerHTML = orders.length ? orders.map((o,oi)=>`
       <div class="bg-white border border-sand rounded-2xl p-4">
