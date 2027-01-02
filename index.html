@@ -1986,9 +1986,12 @@
 
           <!-- TAB PRODUK -->
           <div id="admin-tab-produk" class="admin-tab-panel">
-            <div class="flex justify-between items-center mb-4">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
               <p class="text-xs font-bold text-inksoft" id="admin-produk-count">0 produk</p>
-              <button onclick="window.openProductModal()" class="bg-forest hover:bg-forestdark text-white text-sm font-bold px-4 py-2.5 rounded-xl flex items-center gap-2"><i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Produk</button>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="admin-product-search" type="text" placeholder="Cari nama produk / kategori" oninput="window.kpSearchSave('admin-product-search');window.renderAdminProducts()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
+                <button onclick="window.openProductModal()" class="bg-forest hover:bg-forestdark text-white text-sm font-bold px-4 py-2.5 rounded-xl flex items-center gap-2"><i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Produk</button>
+              </div>
             </div>
             <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
               <table class="w-full text-left text-xs whitespace-nowrap">
@@ -2015,7 +2018,7 @@
           <div id="admin-tab-tempahan" class="admin-tab-panel hidden">
             <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
               <p class="text-xs font-bold text-inksoft" id="admin-order-count">0 tempahan</p>
-              <input id="admin-order-search" type="text" placeholder="Cari no. telefon / nama / ID tempahan" oninput="window.renderAdminOrders()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
+              <input id="admin-order-search" type="text" placeholder="Cari telefon / nama / ID / produk" oninput="window.kpSearchSave('admin-order-search');window.renderAdminOrders()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
               <select id="admin-order-filter" onchange="window.renderAdminOrders()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-bold">
                 <option value="all">Semua Status</option>
                 <option value="Baru">Baru</option>
@@ -2050,7 +2053,7 @@
           <div id="admin-tab-ejen" class="admin-tab-panel hidden">
             <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
               <p class="text-xs font-bold text-inksoft" id="admin-agent-count">0 ejen</p>
-              <input id="admin-agent-search" type="text" placeholder="Cari no. telefon / nama / kod" oninput="window.renderAdminAgents()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
+              <input id="admin-agent-search" type="text" placeholder="Cari no. telefon / nama / kod" oninput="window.kpSearchSave('admin-agent-search');window.renderAdminAgents()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
               <button onclick="window.openAgentModal()" class="bg-forest hover:bg-forestdark text-white text-sm font-bold px-4 py-2.5 rounded-xl flex items-center gap-2"><i data-lucide="user-plus" class="w-4 h-4"></i> Tambah Ejen</button>
             </div>
             <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
@@ -2100,7 +2103,7 @@
               </div>
               <div>
                 <label class="text-[10px] font-bold text-inksoft block mb-1">Cari Nama Produk</label>
-                <input id="admin-kwreview-search" type="text" placeholder="Cari nama produk..." oninput="window.renderAdminKwReview()" class="bg-white border border-sand rounded-xl px-3 py-2.5 text-xs font-medium w-52">
+                <input id="admin-kwreview-search" type="text" placeholder="Cari nama produk..." oninput="window.kpSearchSave('admin-kwreview-search');window.renderAdminKwReview()" class="bg-white border border-sand rounded-xl px-3 py-2.5 text-xs font-medium w-52">
               </div>
               <div>
                 <label class="text-[10px] font-bold text-inksoft block mb-1">Status</label>
@@ -2140,7 +2143,10 @@
               </div>
             </div>
 
-            <h3 class="font-display font-bold text-ink text-sm mb-3">Sejarah Bayaran</h3>
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+              <h3 class="font-display font-bold text-ink text-sm">Sejarah Bayaran</h3>
+              <input id="admin-bayaran-search" type="text" placeholder="Cari nama / kod / peranan" oninput="window.kpSearchSave('admin-bayaran-search');window.renderBayaranHistory()" class="bg-white border border-sand rounded-xl px-3 py-2 text-xs font-medium w-56 max-w-full">
+            </div>
             <div class="overflow-x-auto bg-white border border-sand rounded-2xl">
               <table class="w-full text-left text-xs whitespace-nowrap">
                 <thead><tr class="bg-cream text-inksoft uppercase text-[10px]"><th class="p-3">No.</th><th class="p-3">Tarikh</th><th class="p-3">Peranan</th><th class="p-3">Nama</th><th class="p-3">Kod</th><th class="p-3">Bil. Tempahan</th><th class="p-3">Jumlah</th></tr></thead>
@@ -6752,15 +6758,21 @@ function renderBayaranList(role, list){
   `).join('');
 }
 
+let _bayaranHistory = [];
 function renderBayaranHistory(records){
   const tbody = document.getElementById('bayaran-history-body');
   if(!tbody) return;
-  if(!records || !records.length){
-    tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-inksoft italic">Tiada sejarah bayaran lagi.</td></tr>`;
+  if(records !== undefined) _bayaranHistory = records || [];
+  const roleLabelMap = { kawasan:'PASTI Kawasan', cawangan:'PASTI Cawangan', agent:'Ejen' };
+  const searchEl = document.getElementById('admin-bayaran-search');
+  const search = searchEl ? (searchEl.value||'').trim().toLowerCase() : '';
+  let list = _bayaranHistory;
+  if(search) list = list.filter(r=>(r.name||'').toLowerCase().includes(search) || (r.code||'').toLowerCase().includes(search) || ((roleLabelMap[r.role]||r.role||'').toLowerCase().includes(search)));
+  if(!list || !list.length){
+    tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-inksoft italic">${search?'Tiada sejarah bayaran sepadan carian.':'Tiada sejarah bayaran lagi.'}</td></tr>`;
     return;
   }
-  const roleLabelMap = { kawasan:'PASTI Kawasan', cawangan:'PASTI Cawangan', agent:'Ejen' };
-  tbody.innerHTML = records.map((r,idx)=>`
+  tbody.innerHTML = list.map((r,idx)=>`
     <tr class="border-t border-sand">
       <td class="p-3">${idx+1}</td>
       <td class="p-3">${r.paidAt ? new Date(r.paidAt).toLocaleDateString('ms-MY',{day:'2-digit',month:'short',year:'numeric'}) : '-'}</td>
@@ -7254,6 +7266,19 @@ window.deleteProduct = async function(id){
     showToast('Gagal padam produk: ' + (e && (e.code || e.message) || 'ralat tidak diketahui'), 'alert-circle');
   }
 }
+// Kad #176: carian pantas admin/ejen kekal selepas refresh (sessionStorage)
+window.kpSearchRestore = function(){
+  ['admin-order-search','admin-agent-search','admin-product-search','admin-bayaran-search','admin-kwreview-search'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(!el) return;
+    try{ var v = sessionStorage.getItem('kp:'+id); if(v!==null) el.value = v; }catch(e){}
+  });
+};
+window.kpSearchSave = function(id){
+  var el = document.getElementById(id);
+  if(!el) return;
+  try{ sessionStorage.setItem('kp:'+id, el.value||''); }catch(e){}
+};
 function renderAdminProducts(){
   const tbody = document.getElementById('admin-product-body');
   if(!tbody) return;
@@ -7264,7 +7289,9 @@ function renderAdminProducts(){
   // collection (via fbAdminSaveProduct) that nothing ever reads, so the
   // real kawasan product kept showing on the live catalog no matter what
   // admin clicked.
-  const list = appProducts.filter(p=>!String(p.id).startsWith('KWP-'));
+  let list = appProducts.filter(p=>!String(p.id).startsWith('KWP-'));
+  const search = (document.getElementById('admin-product-search').value||'').trim().toLowerCase();
+  if(search) list = list.filter(p=>(p.name||'').toLowerCase().includes(search) || ((CATEGORIES[p.category]||fallbackCategory()).name||'').toLowerCase().includes(search) || String(p.id).toLowerCase().includes(search));
   document.getElementById('admin-produk-count').innerText = list.length+' produk';
   tbody.innerHTML = list.map((p,idx)=>{
     const cat = CATEGORIES[p.category]||fallbackCategory();
@@ -7373,7 +7400,7 @@ function renderAdminOrders(){
   if(filter==='perlu-sahkan') list = list.filter(isOrderPaymentPending);
   else if(filter==='lewat24') list = list.filter(isOrderOverdue24);
   else if(filter!=='all') list = list.filter(o=>o.status===filter);
-  if(search) list = list.filter(o=>(o.phone||'').toLowerCase().includes(search) || (o.customerName||'').toLowerCase().includes(search) || (o.orderId||'').toLowerCase().includes(search));
+  if(search) list = list.filter(o=>(o.phone||'').toLowerCase().includes(search) || (o.customerName||'').toLowerCase().includes(search) || (o.orderId||'').toLowerCase().includes(search) || (o.items||[]).some(it=>(it.name||'').toLowerCase().includes(search)));
   document.getElementById('admin-order-count').innerText = list.length+' tempahan';
   tbody.innerHTML = list.map((o,idx)=>`
     <tr class="border-t border-sand">
@@ -8008,6 +8035,7 @@ function hideSplashScreen(){
 setTimeout(hideSplashScreen, 4000);
 
 document.addEventListener('DOMContentLoaded', async () => {
+  window.kpSearchRestore();
   await loadAllData();
   await restoreKawasanSession();
   await restoreCawanganSession();
