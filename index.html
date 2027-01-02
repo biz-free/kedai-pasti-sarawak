@@ -918,6 +918,21 @@
   input:focus, select:focus, textarea:focus{ outline:none; border-color:#0B5D3B !important; box-shadow:0 0 0 3px rgba(11,93,59,.12); }
   ::selection{ background:#D4A017; color:#1C2B24; }
   .geo-mask{ -webkit-mask-image:linear-gradient(180deg,#000,transparent); mask-image:linear-gradient(180deg,#000,transparent); }
+  /* #177: pratonton & cetak slip terus dari pelayar */
+  #slip-print-sheet{ display:none; }
+  .slip-print-card{ font-family:'Inter',Arial,sans-serif; border:1px solid #D6D3D1; border-radius:12px; padding:14px; margin:0 0 12px; font-size:13px; color:#1C2B24; background:#fff; line-height:1.5; }
+  .slip-print-card .s-head{ display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:2px solid #0B5D3B; padding-bottom:6px; margin-bottom:8px; }
+  .slip-print-card .s-title{ font-weight:800; color:#0B5D3B; letter-spacing:.5px; }
+  .slip-print-card .s-id{ font-family:ui-monospace,SFMono-Regular,monospace; font-weight:700; }
+  .slip-print-card .s-to{ border:1px solid #A8A29E; border-radius:8px; padding:8px; margin-bottom:8px; }
+  .slip-print-card .s-items{ margin-bottom:8px; }
+  .slip-print-card .s-meta{ border-top:1px dashed #A8A29E; padding-top:6px; }
+  @media print{
+    body > *:not(#slip-print-sheet){ display:none !important; }
+    #slip-print-sheet{ display:block !important; padding:0; margin:0; }
+    .slip-print-card{ border:1px solid #000; border-radius:0; margin:0 0 10px; page-break-after:always; }
+    @page{ margin:12mm; }
+  }
 </style>
 </head>
 <body class="antialiased">
@@ -2038,6 +2053,7 @@
               <button type="button" onclick="window.bulkApplyStatus()" class="bg-forest text-white font-bold px-3 py-1.5 rounded-lg">Guna</button>
               <button type="button" onclick="window.bulkBookCourier()" class="bg-honeydeep text-white font-bold px-3 py-1.5 rounded-lg">Tempah kurier</button>
               <button type="button" onclick="window.bulkExportCsv()" class="bg-white border border-sand text-ink font-bold px-3 py-1.5 rounded-lg">Eksport CSV</button>
+              <button type="button" onclick="window.slipPrintOpen()" class="bg-white border border-sand text-ink font-bold px-3 py-1.5 rounded-lg">Pratonton slip</button>
               <button type="button" onclick="window.bulkPrintSlips()" class="bg-white border border-sand text-ink font-bold px-3 py-1.5 rounded-lg">Cetak slip/label</button>
               <button type="button" onclick="window.bulkClearSel()" class="text-inksoft font-bold px-2">Kosongkan</button>
             </div>
@@ -7518,6 +7534,33 @@ window.bulkPrintSlips = function(){
   w.document.write(`<!doctype html><meta charset="utf-8"><title>Slip bungkusan</title><style>body{font-family:Arial,sans-serif;margin:0}.slip{box-sizing:border-box;width:100mm;min-height:140mm;border:1px dashed #333;margin:8px;padding:10px;page-break-after:always;font-size:12px}.slip h2{margin:0 0 6px;font-size:16px}.to{font-size:14px;border:1px solid #333;padding:6px}@media print{.slip{border:1px solid #333;margin:0}}</style>${slips}<script>window.onload=function(){window.print()}<\/script>`);
   w.document.close();
 };
+// #177: pratonton slip dalam pelayar + cetak (window.print) — hanya slip dipaparkan semasa cetak
+window.buildSlipCardsHTML = function(list){
+  const e = escapeHtml;
+  return list.map(o=>`
+    <div class="slip-print-card">
+      <div class="s-head"><span class="s-title">SLIP TEMPAHAN</span><span class="s-id">${e(o.orderId)}</span></div>
+      <div class="s-to"><b>KEPADA:</b><br><b>${e(o.customerName)}</b><br>${e(o.phone)}<br>${e(o.address)}<br>${e(o.postcode)} ${e(o.city)}, ${e(o.state)}</div>
+      <div class="s-items">${(o.items||[]).map(it=>`${e(it.qty)}x ${e(it.name)}${it.size?' ('+e(it.size)+')':''}`).join('<br>')}</div>
+      <div class="s-meta">Kurier: ${e((o.courier&&o.courier.name)||'-')} &middot; Jumlah: ${e(formatRM(o.total||0))}${o.shipping&&o.shipping.awbNumber?' &middot; AWB: '+e(o.shipping.awbNumber):''}</div>
+    </div>`).join('');
+};
+window.slipPrintOpen = function(){
+  const sel = bulkSelected();
+  if(!sel.length){ showToast('Pilih tempahan dahulu (tanda kotak semak) untuk pratonton slip','alert-circle'); return; }
+  const html = window.buildSlipCardsHTML(sel);
+  const preview = document.getElementById('slip-print-preview');
+  if(preview) preview.innerHTML = html;
+  const sheet = document.getElementById('slip-print-sheet');
+  if(sheet) sheet.innerHTML = html;
+  const modal = document.getElementById('slip-print-modal');
+  if(modal){ modal.classList.remove('hidden'); modal.classList.add('flex'); }
+  if(window.lucide) lucide.createIcons();
+};
+window.slipPrintClose = function(){
+  const modal = document.getElementById('slip-print-modal');
+  if(modal){ modal.classList.add('hidden'); modal.classList.remove('flex'); }
+};
 window.updateOrderStatus = async function(orderId, status){
   try{
     await window.fbAdminUpdateOrderStatus(orderId, status);
@@ -8090,5 +8133,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   hideSplashScreen();
 });
 </script>
+
+<!-- #177: pratonton & cetak slip -->
+<div id="slip-print-modal" class="hidden fixed inset-0 z-[95] flex items-center justify-center p-4 modal-mask" onclick="if(event.target===this) window.slipPrintClose()">
+  <div class="bg-white rounded-2xl max-w-3xl w-full my-4 flex flex-col max-h-[90vh]">
+    <div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-sand">
+      <h3 class="font-display font-bold text-ink text-sm flex items-center gap-2"><i data-lucide="printer" class="w-4 h-4 text-forest"></i> Pratonton Slip</h3>
+      <div class="flex gap-2">
+        <button onclick="window.print()" class="bg-forest hover:bg-forestdark text-white text-sm font-bold px-4 py-2 rounded-xl">Cetak</button>
+        <button onclick="window.slipPrintClose()" class="bg-cream hover:bg-sand text-ink text-sm font-bold px-4 py-2 rounded-xl">Tutup</button>
+      </div>
+    </div>
+    <div id="slip-print-preview" class="p-4 overflow-y-auto"></div>
+  </div>
+</div>
+<div id="slip-print-sheet" aria-hidden="true"></div>
 </body>
 </html>
