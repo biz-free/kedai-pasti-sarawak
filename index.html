@@ -7750,6 +7750,17 @@ window.salesChartInstance = null;
 window.reportFilters = { month:'', kawasan:'', agent:'', seller:'' };
 let reportKawasanCache = [];
 let lastFilteredOrders = [];
+// #178: simpan tetapan laporan dalam localStorage (ikut pengguna)
+const REP_FILTER_KEY = 'kp:reportFilters:v1';
+function loadReportFilters(){
+  try{
+    const s = localStorage.getItem(REP_FILTER_KEY);
+    if(s){ const o = JSON.parse(s); if(o && typeof o==='object') window.reportFilters = { month:o.month||'', kawasan:o.kawasan||'', agent:o.agent||'', seller:o.seller||'' }; }
+  }catch(e){}
+}
+function saveReportFilters(){
+  try{ localStorage.setItem(REP_FILTER_KEY, JSON.stringify(window.reportFilters)); }catch(e){}
+}
 
 function ordersExcCancelled(){ return appKPOrders.filter(o=>o.status!=='Dibatalkan'); }
 
@@ -7778,6 +7789,9 @@ async function refreshAndRenderReports(){
   try{
     reportKawasanCache = (typeof window.fbListKawasanPublic==='function') ? await window.fbListKawasanPublic() : [];
   }catch(e){ reportKawasanCache = []; }
+  loadReportFilters();
+  const monthEl = document.getElementById('rep-filter-month');
+  if(monthEl) monthEl.value = window.reportFilters.month;
   populateReportFilterOptions();
   renderReports();
 }
@@ -7808,10 +7822,12 @@ window.applyReportFilters = function(){
   reportFilters.kawasan = document.getElementById('rep-filter-kawasan').value;
   reportFilters.agent = document.getElementById('rep-filter-agent').value;
   reportFilters.seller = document.getElementById('rep-filter-seller').value;
+  saveReportFilters();
   renderReports();
 }
 window.resetReportFilters = function(){
   reportFilters = { month:'', kawasan:'', agent:'', seller:'' };
+  try{ localStorage.removeItem(REP_FILTER_KEY); }catch(e){}
   document.getElementById('rep-filter-month').value = '';
   document.getElementById('rep-filter-kawasan').value = '';
   document.getElementById('rep-filter-agent').value = '';
@@ -8014,26 +8030,25 @@ function renderReportOrderTable(){
 window.exportReportCsv = function(){
   const valid = lastFilteredOrders;
   if(!valid.length){ showToast('Tiada data untuk dimuat turun','alert-circle'); return; }
-  const rows = [['ID Tempahan','Tarikh','Pelanggan','Telefon','Ejen','PASTI Kawasan','Seller','Jumlah (RM)','Status']];
-  valid.slice().sort((a,b)=> new Date(b.createdAt) - new Date(a.createdAt)).forEach(o=>{
+  if(!confirm('Eksport ' + valid.length + ' tempahan (mengikut tapisan semasa) ke CSV?')) return;
+  const head = ['ID Tempahan','Tarikh','Pelanggan','Telefon','Ejen','PASTI Kawasan','Seller','Jumlah (RM)','Status'];
+  const rows = valid.slice().sort((a,b)=> new Date(b.createdAt) - new Date(a.createdAt)).map(o=>{
     const sellers = Array.from(new Set((o.items||[]).map(resolveItemSeller)));
     const kwName = o.pickupKawasanCode ? (reportKawasanCache.find(k=>k.code===o.pickupKawasanCode)||{}).namaKawasan : '';
-    rows.push([
+    return [
       o.orderId, formatDate(o.createdAt), o.customerName, o.phone||'', o.agentCode||'',
       kwName?('PASTI '+kwName):'', sellers.join(' | '), orderRevenue(o).toFixed(2), o.status
-    ]);
+    ];
   });
-  const csv = rows.map(r=>r.map(cell=>{
-    const s = String(cell==null?'':cell);
-    return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
-  }).join(',')).join('\n');
-  const blob = new Blob(['﻿'+csv], { type:'text/csv;charset=utf-8;' });
+  const csv = '﻿' + [head, ...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = 'laporan-jualan-'+new Date().toISOString().slice(0,10)+'.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  showToast(valid.length + ' tempahan dieksport','check-circle-2');
 }
 
 // Senarai untuk supplier: satu baris setiap item, hanya tempahan yang bayarannya
